@@ -279,14 +279,15 @@ async function proposeInterview(env: Env, db: Db, appId: number, row: Row, text:
   let target = when ? open.find((i) => i.start_utc !== null && Math.abs(i.start_utc - when) <= 3600) : open.find((i) => i.state === "proposed" && i.start_utc === null);
   if (!target && when) target = open.find((i) => i.state === "proposed" && i.start_utc === null);
   let id = target?.id;
-  if (target && when && target.start_utc === null) await db.run("UPDATE interviews SET start_utc = ?, updated_at = ? WHERE id = ?", when, now, target.id);
+  // One clearly stated time is added to the calendar straight away (no confirmation step); several slots still wait for Ani to pick.
+  if (target && when && (target.start_utc === null || target.state === "proposed")) await db.run("UPDATE interviews SET start_utc = ?, state = 'scheduled', updated_at = ? WHERE id = ?", when, now, target.id);
   if (!target) {
     const ins = await db.first<{ id: number }>(
-      "INSERT INTO interviews (app_id, state, start_utc, tz, format, created_at, updated_at) VALUES (?, 'proposed', ?, 'Pacific/Auckland', ?, ?, ?) RETURNING id",
-      appId, when, link ? "video" : null, now, now,
+      "INSERT INTO interviews (app_id, state, start_utc, tz, format, created_at, updated_at) VALUES (?, ?, ?, 'Pacific/Auckland', ?, ?, ?) RETURNING id",
+      appId, when ? "scheduled" : "proposed", when, link ? "video" : null, now, now,
     );
     id = ins?.id;
-    await db.run("INSERT INTO events (app_id, type, at, created_at) VALUES (?, 'interview_proposed', ?, ?)", appId, row.internal_date, now);
+    await db.run("INSERT INTO events (app_id, type, at, created_at) VALUES (?, ?, ?, ?)", appId, when ? "interview_scheduled_auto" : "interview_proposed", row.internal_date, now);
     facts++;
   }
   if (id && link) {

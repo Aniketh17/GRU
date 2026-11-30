@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, type Allowance, type SearchProfile, type SearchRules } from "../lib/api.ts";
 import { ResumeFileError, extractResumeText } from "../lib/resume-file.ts";
+import { isPhone, setWakeEnabled, wakeEnabled, wakeSupported } from "../lib/wake.ts";
 import { Modal } from "./Dialog.tsx";
 import { useToast } from "./Toast.tsx";
 import { Button, Card, Field, Pill, TextArea } from "./ui.tsx";
@@ -321,6 +322,58 @@ export function StandardAnswersCard() {
         {STANDARD_FIELDS.map(([k, label]) => <Field key={k} label={label} value={v[k] ?? ""} onChange={(e) => setD({ ...v, [k]: e.target.value })} />)}
       </div>
       <div><Button variant="primary" size="sm" disabled={!d || save.isPending} onClick={() => save.mutate()}>Save</Button></div>
+    </Card>
+  );
+}
+
+/** Hands-free: "Hey GRU" on devices that recognise speech on the device, and "Hey Siri, GRU brief" on iPhone. */
+export function HandsFreeCard() {
+  const toast = useToast();
+  const [on, setOn] = useState(wakeEnabled);
+  const [supported, setSupported] = useState<boolean | null>(null);
+  const [link, setLink] = useState<string | null>(null);
+  // Probing on-device speech only on a tap: some browsers crash if it is touched on page load.
+  const toggle = async (v: boolean) => {
+    if (v) {
+      const ok = await wakeSupported();
+      setSupported(ok);
+      if (!ok) return;
+    }
+    setWakeEnabled(v); setOn(v); window.dispatchEvent(new Event("gru:wake-changed"));
+  };
+  const show = async (reset = false) => { try { setLink((reset ? await api.sayLinkReset() : await api.sayLink()).url); } catch { toast({ text: "Couldn’t get the link" }); } };
+  return (
+    <Card className="flex flex-col gap-3 p-5" aria-labelledby="s-hands">
+      <div>
+        <h2 id="s-hands" className="m-0 text-[15px] font-semibold">Hands-free</h2>
+        <p className="m-0 text-[12.5px] text-muted">{isPhone() ? "Your daily report opens by itself on the first visit of the day and is read aloud as soon as you touch the screen." : "Voice activation is phone-only. On this computer GRU stays manual: the daily report opens as text, and you tap Ask GRU or Play report."}</p>
+      </div>
+      {isPhone() && <label className="flex items-start gap-2 text-[13px]">
+        <input type="checkbox" className="mt-1" checked={on} disabled={supported === false} onChange={(e) => void toggle(e.target.checked)} />
+        <span>
+          Listen for <strong>“Hey GRU”</strong> while GRU is open on this device. Speech is recognised on the device: no audio leaves it and it costs nothing.
+          {supported === false && <span className="block text-amber-text">This browser can’t recognise speech on the device (iPhone and some others), so use Siri below instead.</span>}
+        </span>
+      </label>}
+      <div className="flex flex-col gap-2 rounded-xl bg-sunken p-3 text-[13px]">
+        <strong>iPhone: “Hey Siri, GRU brief”</strong>
+        <ol className="m-0 flex flex-col gap-1 pl-5 text-ink-2">
+          <li>Open the Shortcuts app and tap +.</li>
+          <li>Add <em>Get Contents of URL</em> and paste your private link (below).</li>
+          <li>Add <em>Speak Text</em> (it uses the contents from the step before).</li>
+          <li>Name the shortcut <em>GRU brief</em>. Now say “Hey Siri, GRU brief”.</li>
+        </ol>
+        {link ? (
+          <>
+            <code className="block rounded-lg bg-surface px-2 py-1.5 text-[12px] break-all">{link}</code>
+            <span className="flex flex-wrap gap-2">
+              <Button size="sm" onClick={() => void navigator.clipboard?.writeText(link).then(() => toast({ text: "Link copied" }))}>Copy link</Button>
+              <Button size="sm" variant="quiet" onClick={() => void show(true)}>Make a new link (the old one stops working)</Button>
+            </span>
+            <span className="text-[12px] text-muted">Anyone with this link can hear your report (company names and times), so keep it private.</span>
+          </>
+        ) : <div><Button size="sm" onClick={() => void show()}>Show my private link</Button></div>}
+      </div>
     </Card>
   );
 }

@@ -75,14 +75,13 @@ describe("body reading", () => {
 
     expect(await env.DB.prepare("SELECT role FROM applications WHERE id = 1").first()).toEqual({ role: "Data Analyst" });
     const iv = await env.DB.prepare("SELECT state, start_utc, link_enc FROM interviews WHERE app_id = 1").first<{ state: string; start_utc: number; link_enc: string }>();
-    expect(iv?.state).toBe("proposed");
+    expect(iv?.state).toBe("scheduled"); // one clear time: straight onto the calendar
     expect(iv?.start_utc).toBe(aucklandToEpoch(f.y, f.m, f.d, 14, 30));
     expect(iv?.link_enc).not.toContain("zoom"); // encrypted at rest
 
     const list = (await (await call("/api/interviews?app_id=1", { cookie })).json()) as { items: { state: string; link: { url: string; kind: string } | null }[] };
     expect(list.items[0]?.link).toEqual({ url: "https://abano.zoom.us/j/987654321?pwd=xyz", kind: "Zoom" });
-    const brief = (await (await call("/api/brief", { cookie })).json()) as { interviews_proposed: { company: string }[] };
-    expect(brief.interviews_proposed[0]?.company).toBe("Abano Healthcare");
+    expect(list.items[0]?.state).toBe("scheduled");
 
     // Nothing from the email text was persisted anywhere.
     for (const table of ["applications", "interviews", "emails_seen", "events", "review_queue"]) {

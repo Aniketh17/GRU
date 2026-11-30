@@ -161,7 +161,7 @@ describe("deadlines, interviews and contacts", () => {
     const due = await env.DB.prepare("SELECT kind, due_at FROM deadlines").first<{ kind: string; due_at: number }>();
     expect(due).toEqual({ kind: "assessment", due_at: aucklandToEpoch(a.y, a.m, a.d, 17, 0) });
     const iv = await env.DB.prepare("SELECT state, start_utc FROM interviews WHERE app_id = 1").first<{ state: string; start_utc: number }>();
-    expect(iv).toEqual({ state: "proposed", start_utc: aucklandToEpoch(i.y, i.m, i.d, 10, 30) });
+    expect(iv).toEqual({ state: "scheduled", start_utc: aucklandToEpoch(i.y, i.m, i.d, 10, 30) });
   });
 
   it("builds a recruiter contact from a person's email (encrypted, no no-reply senders)", async () => {

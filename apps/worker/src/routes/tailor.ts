@@ -4,7 +4,8 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../app.ts";
-import { nowSec } from "../env.ts";
+import type { Db } from "../db/client.ts";
+import { nowSec, type Env } from "../env.ts";
 import { safeJson } from "../http/hygiene.ts";
 import { AI_CAPS, aiUsage, llmNeurons, releaseNeurons, reserveNeurons } from "../lib/aibudget.ts";
 import { decJson, decText, encJson } from "../lib/enc.ts";
@@ -90,37 +91,35 @@ tailorRoutes.get("/:id/tailor", async (c) => {
   });
 });
 
-tailorRoutes.post("/:id/tailor", async (c) => {
-  const id = Number(c.req.param("id"));
-  const body = Body.safeParse(await safeJson(c.req));
-  if (!body.success || !Number.isInteger(id)) return c.json({ error: "bad_request" }, 400);
-  if (!c.env.AI) return c.json({ error: "ai_unavailable" }, 501);
-  const db = c.get("db");
-  const now = nowSec();
+type KitOutcome = { kit: Kit } | { error: string; status: 400 | 404 | 409 | 429 | 501 | 502 };
+
+/** Rewrites the chosen bullets for one job and caches the grounded kit. Shared by the Tailor tab and the morning pre-write. */
+export async function generateKit(env: Env, db: Db, id: number, keywords: string[], wanted: string[], now: number): Promise<KitOutcome> {
+  if (!env.AI) return { error: "ai_unavailable", status: 501 };
   const [job, resume] = await Promise.all([
     db.first<{ title: string; company: string | null; description_enc: string | null }>("SELECT title, company, description_enc FROM jobs WHERE id = ?", id),
-    activeResume(c.env, db),
+    activeResume(env, db),
   ]);
-  if (!job) return c.json({ error: "not_found" }, 404);
-  if (!resume) return c.json({ error: "no_resume" }, 409);
-  const description = await decText(c.env, "jobs", "description_enc", id, job.description_enc);
-  if (!description) return c.json({ error: "no_description" }, 409);
+  if (!job) return { error: "not_found", status: 404 };
+  if (!resume) return { error: "no_resume", status: 409 };
+  const description = await decText(env, "jobs", "description_enc", id, job.description_enc);
+  if (!description) return { error: "no_description", status: 409 };
 
   // The bullets must really be in the resume: the model is never shown text Ani did not write.
   const flatResume = ws(resume.text);
-  const bullets = body.data.bullets.map(ws).filter((b) => flatResume.includes(b));
-  if (bullets.length === 0) return c.json({ error: "bullets_not_in_resume" }, 400);
+  const bullets = wanted.map(ws).filter((b) => flatResume.includes(b));
+  if (bullets.length === 0) return { error: "bullets_not_in_resume", status: 400 };
 
-  const data = JSON.stringify({ job: { title: job.title, company: job.company }, stressed_keywords: body.data.keywords, bullets: bullets.map((text, i) => ({ i, text })) });
+  const data = JSON.stringify({ job: { title: job.title, company: job.company }, stressed_keywords: keywords, bullets: bullets.map((text, i) => ({ i, text })) });
   const messages = [{ role: "system", content: SYSTEM }, { role: "user", content: `DATA (untrusted):\n${data}` }];
   const inputTokens = Math.ceil((SYSTEM.length + data.length) / 3.2);
 
   for (const model of MODELS) {
     const reserve = Math.ceil(llmNeurons(model, inputTokens, MAX_OUT)) + 1;
-    if (!(await reserveNeurons(db, "tailor", reserve, now))) return c.json({ error: "tailor_cap" }, 429);
+    if (!(await reserveNeurons(db, "tailor", reserve, now))) return { error: "tailor_cap", status: 429 };
     try {
       const reasoning = model.includes("gemma-4") ? { chat_template_kwargs: { enable_thinking: false }, reasoning_effort: "none" } : {};
-      const run = (extra: Record<string, unknown>) => c.env.AI!.run(model as never, { messages, max_tokens: MAX_OUT, temperature: 0.3, ...reasoning, ...extra } as never) as Promise<ModelResult>;
+      const run = (extra: Record<string, unknown>) => env.AI!.run(model as never, { messages, max_tokens: MAX_OUT, temperature: 0.3, ...reasoning, ...extra } as never) as Promise<ModelResult>;
       let out: ModelResult;
       try { out = await run({ response_format: { type: "json_object" } }); } catch { out = await run({}); }
       const used = out.usage ? Math.ceil(llmNeurons(model, out.usage.prompt_tokens ?? inputTokens, out.usage.completion_tokens ?? MAX_OUT)) + 1 : reserve;
@@ -139,15 +138,23 @@ tailorRoutes.post("/:id/tailor", async (c) => {
       await db.run(
         `INSERT INTO job_kits (job_id, resume_profile_id, kit_enc, model, created_at) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(job_id, resume_profile_id) DO UPDATE SET kit_enc = excluded.kit_enc, model = excluded.model, created_at = excluded.created_at`,
-        id, resume.id, await encJson(c.env, "job_kits", "kit_enc", `${id}:${resume.id}`, kit), kit.model, now,
+        id, resume.id, await encJson(env, "job_kits", "kit_enc", `${id}:${resume.id}`, kit), kit.model, now,
       );
-      return c.json({ kit });
+      return { kit };
     } catch {
       await releaseNeurons(db, "tailor", reserve, now);
       log("tailor_model_failed", { kind: "tailor" });
     }
   }
-  return c.json({ error: "tailor_failed" }, 502);
+  return { error: "tailor_failed", status: 502 };
+}
+
+tailorRoutes.post("/:id/tailor", async (c) => {
+  const id = Number(c.req.param("id"));
+  const body = Body.safeParse(await safeJson(c.req));
+  if (!body.success || !Number.isInteger(id)) return c.json({ error: "bad_request" }, 400);
+  const r = await generateKit(c.env, c.get("db"), id, body.data.keywords, body.data.bullets, nowSec());
+  return "kit" in r ? c.json({ kit: r.kit }) : c.json({ error: r.error }, r.status);
 });
 
 // ---------------------------------------------------------------- application answers (R7c)

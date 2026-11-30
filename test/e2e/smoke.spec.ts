@@ -183,25 +183,29 @@ test("voice assistant: a typed command becomes a confirm card, and nothing is sa
   expect(errors).toEqual([]);
 });
 
-test("assistant offers today's brief once a day as text and never speaks or listens until tapped", async ({ page }) => {
+test("the daily report opens by itself once a day and is read out on the first touch, never before", async ({ page }) => {
   // Automated browsers are exempt from the daily prompt by default; pretend to be a normal browser here.
   await page.addInitScript(() => Object.defineProperty(navigator, "webdriver", { get: () => false }));
   const ttsCalls: string[] = [];
   page.on("request", (r) => r.url().includes("/api/voice/tts") && ttsCalls.push(r.url()));
   await login(page); // first visit of the day, straight after sign-in
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByText("Today’s brief is ready")).toBeVisible();
-  await expect(dialog.getByRole("button", { name: /Play my brief/ })).toBeVisible();
+  await expect(dialog.getByText("Your daily report")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: /Play report/ })).toBeVisible();
   await expect(dialog).toContainText(/Good (morning|afternoon|evening), Ani\./); // brief shown as text
   expect(await page.evaluate(() => window.speechSynthesis.speaking)).toBe(false);
-  expect(ttsCalls).toEqual([]); // no audio requested without a tap
+  expect(ttsCalls).toEqual([]); // no audio requested without a touch
+  await dialog.getByText(/Good (morning|afternoon|evening), Ani\./).first().click(); // the first touch anywhere starts the reading, on a phone only
+  if (test.info().project.name === "phone") await expect.poll(() => ttsCalls.length).toBeGreaterThan(0);
+  else { await page.waitForTimeout(500); expect(ttsCalls).toEqual([]); } // on a computer it stays manual
   await page.keyboard.press("Escape");
+  const afterTouch = ttsCalls.length;
 
   // Second visit the same day: no automatic sheet.
   await page.reload();
   await expect(page.getByRole("button", { name: "Talk to GRU" })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  expect(ttsCalls).toEqual([]);
+  expect(ttsCalls.length).toBe(afterTouch);
 });
 
 test("microphone on a device without on-device speech (iPhone): records, transcribes in the cloud, shows a confirm card", async ({ page }) => {

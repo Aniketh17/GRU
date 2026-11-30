@@ -2,6 +2,7 @@
 // Only sections that have shipped appear (Jobs, Interviews, Review, Agenda, Notes join in later phases).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { sweepBigFeeds } from "../lib/feedsweep.ts";
+import { isPhone, startWake, wakeEnabled, wakeSupported } from "../lib/wake.ts";
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
 import { api } from "../lib/api.ts";
@@ -102,6 +103,18 @@ export function AppShell() {
   const { refresh, busy } = useRefresh();
   // Big company job feeds are swept here in the browser (quietly, every 6 hours at most) because they are too large for the free Worker.
   const qcShell = useQueryClient();
+  // "Hey GRU": on-device wake word, if Ani turned it on for this device. Paused while the assistant is open.
+  useEffect(() => {
+    if (!isPhone() || !wakeEnabled() || navigator.webdriver) return;
+    let stop: (() => void) | null = null;
+    let alive = true;
+    const arm = () => { void wakeSupported().then((ok) => { if (ok && alive) stop = startWake(() => window.dispatchEvent(new CustomEvent("gru:voice", { detail: "listen" }))); }); };
+    const resume = () => { stop?.(); arm(); };
+    arm();
+    window.addEventListener("gru:assistant-closed", resume);
+    window.addEventListener("gru:wake-changed", resume);
+    return () => { alive = false; stop?.(); window.removeEventListener("gru:assistant-closed", resume); window.removeEventListener("gru:wake-changed", resume); };
+  }, []);
   useEffect(() => {
     const t = window.setTimeout(() => { void sweepBigFeeds().then((n) => { if (n > 0) void qcShell.invalidateQueries({ queryKey: ["jobs"] }); }).catch(() => undefined); }, 4000);
     return () => window.clearTimeout(t);

@@ -1,6 +1,7 @@
 // Voice V1: talk to GRU. An extra interface to the same backend (ROADMAP "Voice", D-042).
 // Deterministic grammar, no AI. Changes need a tap on a confirm card. Audio is never stored; transcripts are encrypted.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { isPhone } from "../lib/wake.ts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { api, type Application, type ChatAction } from "../lib/api.ts";
@@ -37,6 +38,7 @@ export function VoiceAssistant() {
   const navigate = useNavigate();
   const offers = useRef<ClientOffer[]>([]);
   const msgsRef = useRef<Msg[]>([]);
+  const micRef = useRef<(() => Promise<void>) | null>(null);
   const [viewMail, setViewMail] = useState<{ accountId: number; gmailId: string } | null>(null);
   const [speaking, setSpeaking] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -138,7 +140,22 @@ export function VoiceAssistant() {
       loaded.current = true;
       offers.current = found;
       setMsgs([{ id: nextId++, role: "gru", text: sentences.join(" ") }]);
-      setPending({ title: "Today’s brief is ready", lines: ["Tap to hear it."], actions: [{ label: "Play my brief", run: async () => { unlockAudio(); setSpeaking(true); try { await speak(sentences.map(speakable)); } finally { setSpeaking(false); } showOffer(); return ""; } }] });
+      // Browsers only allow sound after a touch: the first tap anywhere starts the reading (unless speaking is turned off).
+      let started = false;
+      const play = async () => {
+        if (started) return "";
+        started = true;
+        document.removeEventListener("pointerdown", onFirstTouch, true);
+        unlockAudio(); setSpeaking(true);
+        try { await speak(sentences.map(speakable)); } finally { setSpeaking(false); }
+        showOffer();
+        return "";
+      };
+      // Phones only: on a computer the report stays manual (tap Play report).
+      const auto = isPhone() && getPrefs().speak;
+      const onFirstTouch = () => { if (auto) void play(); };
+      if (auto) document.addEventListener("pointerdown", onFirstTouch, true);
+      setPending({ title: "Your daily report", lines: [auto ? "Tap anywhere and I’ll read it out." : "Tap Play report to hear it."], actions: [{ label: "Play report", run: play }] });
       setOpen(true);
     }).catch(() => undefined);
   }, [loadBrief, showOffer]);
@@ -149,6 +166,7 @@ export function VoiceAssistant() {
       unlockAudio();
       setOpen(true);
       if ((e as CustomEvent<string>).detail === "brief") void readBrief().catch(() => toast({ text: "Couldn’t load the brief" }));
+      if ((e as CustomEvent<string>).detail === "listen") window.setTimeout(() => void micRef.current?.(), 250);
     };
     window.addEventListener("gru:voice", h);
     return () => window.removeEventListener("gru:voice", h);
@@ -379,6 +397,7 @@ export function VoiceAssistant() {
     }
   }
 
+  micRef.current = onMic;
   async function onMic() {
     if (recording) return void recorder.current?.stop();
     if (listening) return void listener.current?.stop();
@@ -428,7 +447,7 @@ export function VoiceAssistant() {
       </button>
 
       {open && (
-        <Modal open onClose={() => { setOpen(false); stopSpeaking(); listener.current?.stop(); }} title="Talk to GRU" wide>
+        <Modal open onClose={() => { setOpen(false); stopSpeaking(); listener.current?.stop(); window.dispatchEvent(new Event("gru:assistant-closed")); }} title="Talk to GRU" wide>
           <div ref={scroller} className="flex max-h-[42dvh] min-h-[120px] flex-col gap-2 overflow-y-auto pr-1" aria-live="polite">
             {msgs.length === 0 && <p className="m-0 text-[13px] text-muted">Tap the mic or type. Try “read my brief” or “add a task to call the recruiter tomorrow at 2pm”.</p>}
             {msgs.map((m) => (

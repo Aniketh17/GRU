@@ -1,7 +1,7 @@
 // Voice V1 command grammar: deterministic parsing, Auckland dates, DST-safe, casing preserved.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { aucklandToEpoch, composeBrief, composeBriefScript, parseIntent, parseWhen } from "../../apps/web/src/lib/voice-intents.ts";
+import { WAKE, aucklandToEpoch, composeBrief, composeBriefScript, parseIntent, parseWhen } from "../../apps/web/src/lib/voice-intents.ts";
 
 // Tuesday 15 Dec 2026, 10:00 NZDT.
 const NOW = Math.floor(Date.parse("2026-12-14T21:00:00Z") / 1000);
@@ -144,5 +144,12 @@ describe("composeBrief: conversational, says what it found and offers next steps
     assert.match(text, /HelloFresh sent a rejection\. It's waiting in Review for you to confirm\./);
     assert.match(text, /Abano sent interview details that need your confirmation\./);
     assert.match(text, /The assessment for Acme is due Friday at 5:00 pm\./);
+  });
+});
+
+describe("wake phrase", () => {
+  it("hears 'Hey GRU' the ways speech recognition spells it, but not ordinary words", () => {
+    for (const t of ["hey gru", "Hey, GRU what's on today", "ok grew", "hi groo"]) assert.equal(WAKE.test(t), true, t);
+    for (const t of ["hey group", "they grew up", "gru"]) assert.equal(WAKE.test(t), false, t);
   });
 });

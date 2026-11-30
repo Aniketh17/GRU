@@ -288,3 +288,6 @@ export function composeBriefScript(b: BriefLike, greeting: string, focus?: strin
 export interface Reply { text: string }
 export const HELP_TEXT =
   "You can say: read my brief. What are my emails to review? What's on my calendar tomorrow? How was my week? Add a task to call the recruiter tomorrow at 2pm. Note that Priya prefers email. I applied to Acme as a graduate engineer. Move Acme to interview. Interview with Acme on Friday at 10am. What are my tasks? Any interviews coming up? Top jobs. Search notes for Wellington.";
+
+/** The wake phrase, as speech recognition tends to spell it ("Hey GRU", "ok grew"). Used by lib/wake.ts. */
+export const WAKE = /\b(?:hey|hi|okay|ok)[,\s]+(?:gru|grew|grue|gro|groo|guru|g\s?r\s?u)\b/i;

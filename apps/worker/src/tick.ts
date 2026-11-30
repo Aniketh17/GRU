@@ -9,6 +9,7 @@ import { catchUpMail, syncMailAccounts } from "./gmail/sync.ts";
 import { errorCode, log } from "./log/index.ts";
 import { runDailyLoopScheduler } from "./notify/scheduler.ts";
 import { runSweep } from "./jobs/sweep.ts";
+import { autoKits } from "./jobs/autokits.ts";
 
 export const TICK_LOCK_TTL = 300;
 const SCHEDULER_RESERVE = 14;
@@ -66,6 +67,8 @@ export async function runTick(env: Env, now: number, fetchFn: typeof fetch = fet
       await runDailyLoopScheduler(env, db, now, fetchFn);
       // Whatever call budget is left goes to fresh jobs from company feeds (never throws).
       await runSweep(env, db, now, fetchFn, 2);
+      // Tailored bullets for the best job in Apply today, written ahead of time (at most 10 a day).
+      await autoKits(env, db, now, 2);
       log("tick_done", { budget_used_count: db.budget.usedCount });
       return { ran: true };
     } finally {

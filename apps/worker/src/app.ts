@@ -26,6 +26,7 @@ import { aiRoutes, tailorRoutes } from "./routes/tailor.ts";
 import { networkRoutes } from "./routes/network.ts";
 import { insightRoutes } from "./routes/insights.ts";
 import { feedRoutes } from "./routes/feeds.ts";
+import { sayFeedRoutes, sayRoutes } from "./routes/say.ts";
 import { agendaRoutes, noteRoutes, taskRoutes } from "./routes/notes.ts";
 import { healthRoutes } from "./routes/health.ts";
 import { mailRoutes } from "./routes/mail.ts";
@@ -67,6 +68,7 @@ app.route("/api/ai", aiRoutes);
 app.route("/api/network", networkRoutes);
 app.route("/api/insights", insightRoutes);
 app.route("/api/feeds", feedRoutes);
+app.route("/api/say", sayRoutes);
 app.route("/api/notes", noteRoutes);
 app.route("/api/tasks", taskRoutes);
 app.route("/api/agenda", agendaRoutes);
@@ -76,7 +78,8 @@ app.route("/api/contacts", contactRoutes);
 app.route("/api/calendar", calendarRoutes);
 app.route("/api/chat", chatRoutes);
 app.route("/api/sync", syncRoutes);
-app.route("/cal", calendarFeedRoutes); // token-protected, read-only, no session (calendar apps fetch it)
+app.route("/cal", calendarFeedRoutes);
+app.route("/say", sayFeedRoutes); // token-protected, read-only, no session (a Siri Shortcut fetches it) // token-protected, read-only, no session (calendar apps fetch it)
 
 app.all("/api/*", (c) => c.json({ error: "not_found" }, 404));
 app.all("/auth/*", (c) => c.json({ error: "not_found" }, 404));

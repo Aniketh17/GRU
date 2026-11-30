@@ -75,6 +75,7 @@ export function eventLabel(type: string, prev: Status | null): string {
     return L[type.slice(6)] ?? "Email received";
   }
   if (type === "interview_proposed") return "Interview details found in an email";
+  if (type === "interview_scheduled_auto") return "Interview added to your calendar from an email";
   if (type === "interview_scheduled") return "Interview scheduled";
   if (type === "interview_debrief") return "Interview debrief saved";
   if (type === "undo") return `Change undone${prev ? ` (was ${STATUS_LABEL[prev] ?? prev})` : ""}`;
