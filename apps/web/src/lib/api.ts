@@ -180,10 +180,11 @@ export interface Job {
   alert: { account_id: number; gmail_id: string } | null;
   score: number | null; band: "strong" | "good" | "possible" | "low" | null; confidence: string | null;
   dedupe: { status: string; reason: string | null; app_id: number | null } | null;
+  verdict: "apply" | "stretch" | "skip" | null; verdict_reason: string | null;
 }
 export interface JobDetail extends Job {
   description: string | null;
-  match: { components: Record<string, number>; evidence: { matched: { skill: string; evidence: string }[]; explanation: string; provisional: boolean } | null; gaps: string[] } | null;
+  match: { components: Record<string, number>; evidence: { matched: { skill: string; evidence: string }[]; explanation: string; provisional: boolean } | null; gaps: string[]; verdict: { must: { text: string; status: "meets" | "partly" | "missing" | "check"; proof: string | null }[]; flags: string[] } | null } | null;
 }
 export interface JobInsights {
   applied: { status: string; reason: string | null; app_id: number | null } | null;
@@ -208,6 +209,7 @@ export interface Allowance { voice: Meter; transcription: Meter; chat: Meter; ta
 interface Meter { used: number; cap: number }
 export interface NetPerson { id: number; company_id: number | null; company: string | null; name: string; role: string | null; url: string | null; how: string | null; stage: string; warmth: number; next_followup_at: number | null; last_touch_at: number | null }
 export interface NetCompany { id: number; name: string; priority: number; status: string; source: string; people: number; why: string | null; feed: { ats: string | null; status: string; open: number | null; kept: number | null; swept_at: number | null }; open_jobs: number; website: string | null; about: string | null }
+export interface SearchProfile { years: number; salary_floor: number; excluded_employers: string[]; per_company_limit: number; work_rights: "open" | "resident" | "sponsorship" }
 export interface SearchRules { titles: string[]; exclude: string[]; locations: string[]; fresh_days: number }
 export interface NetOverview {
   companies: { total: number; by_status: Record<string, number>; target: number };
@@ -328,6 +330,8 @@ export const api = {
   feedsBig: () => request<{ items: { id: number; name: string; ats: "greenhouse" | "lever" | "ashby"; ats_slug: string }[]; rules: SearchRules }>("/api/feeds/big"),
   feedsReport: (d: { company_id: number; postings: unknown[]; present: string[]; total: number }) => request<{ added: number }>("/api/feeds/report", "POST", d),
   feedsRun: () => request<{ ok: true; found: number | null; big: number | null; none: number | null; unknown: number | null }>("/api/feeds/run", "POST", {}),
+  searchProfile: () => request<SearchProfile>("/api/jobs/profile/me"),
+  saveSearchProfile: (d: SearchProfile) => request<SearchProfile>("/api/jobs/profile/me", "PUT", d),
   searchRules: () => request<SearchRules>("/api/feeds/rules"),
   saveSearchRules: (d: SearchRules) => request<SearchRules>("/api/feeds/rules", "PUT", d),
   netOverview: () => request<NetOverview>("/api/network/overview"),

@@ -97,6 +97,12 @@ export function Pill({ tone = "neutral", children }: { tone?: "neutral" | "accen
   return <span className={cx("inline-flex items-center rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold", t)}>{children}</span>;
 }
 
+/** GRU's honest verdict on a job: Apply, Stretch (a reach) or Skip (a must-have you lack). */
+export function VerdictPill({ verdict }: { verdict: "apply" | "stretch" | "skip" | null | undefined }) {
+  if (!verdict) return null;
+  return <Pill tone={verdict === "apply" ? "accent" : verdict === "stretch" ? "amber" : "red"}>{verdict === "apply" ? "Apply" : verdict === "stretch" ? "Stretch" : "Skip"}</Pill>;
+}
+
 export function EmptyState({ icon, title, children, action }: { icon?: ReactNode; title: string; children?: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-start gap-3 px-6 py-8">

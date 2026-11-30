@@ -6,7 +6,7 @@ import { Modal } from "../components/Dialog.tsx";
 import { MailViewer } from "../components/MailViewer.tsx";
 import { TailorTab } from "../components/TailorTab.tsx";
 import { useToast } from "../components/Toast.tsx";
-import { Banner, Button, Card, ErrorState, Pill, SkeletonRows, TextArea, cx } from "../components/ui.tsx";
+import { Banner, Button, Card, ErrorState, Pill, SkeletonRows, TextArea, VerdictPill, cx } from "../components/ui.tsx";
 import { ApiError, api, type JobDetail } from "../lib/api.ts";
 import { formatShort } from "../lib/format.ts";
 
@@ -141,6 +141,7 @@ function Fit({ j }: { j: JobDetail }) {
   if (!m) return <Card className="p-4 text-[13px] text-muted">Not scored. <Link to="/settings">Add your resume in Settings</Link> to see how well this job fits.</Card>;
   return (
     <div className="flex flex-col gap-3">
+      <VerdictCard j={j} />
       <Card className="flex flex-col gap-3 p-4">
         <p className="m-0 text-[13.5px] text-ink-2">{m.evidence?.explanation} Confidence: <strong>{j.confidence}</strong>.</p>
         <div className="grid gap-1.5">
@@ -206,5 +207,37 @@ function Insights({ id }: { id: number }) {
         </p>
       </Card>
     </div>
+  );
+}
+
+const MUST_TONE = { meets: "text-green", partly: "text-amber-text", missing: "text-red-text", check: "text-muted" } as const;
+const MUST_LABEL = { meets: "Meets", partly: "Partly", missing: "Missing", check: "Check" } as const;
+
+/** Apply / Stretch / Skip, the must-haves with the resume line that proves each, and the red flags. */
+function VerdictCard({ j }: { j: JobDetail }) {
+  const v = j.match?.verdict;
+  if (!j.verdict || !v) {
+    return <Card className="p-4 text-[13px] text-muted">GRU gives a verdict once it has the full posting text. {j.description ? "" : "Paste it on the Overview tab."}</Card>;
+  }
+  return (
+    <Card className="flex flex-col gap-3 p-4">
+      <div className="flex items-start gap-2"><VerdictPill verdict={j.verdict} /><p className="m-0 text-[13.5px] text-ink">{j.verdict_reason?.replace(/^(Apply|Stretch|Skip): /, "")}</p></div>
+      {v.flags.length > 0 && (
+        <ul className="m-0 flex list-none flex-col gap-1 p-0">{v.flags.map((f) => <li key={f} className="text-[12.5px] text-amber-text">⚑ {f}</li>)}</ul>
+      )}
+      {v.must.length > 0 && (
+        <div>
+          <h2 className="m-0 mb-1.5 text-[14px] font-semibold">Must-haves</h2>
+          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+            {v.must.map((m) => (
+              <li key={m.text} className="grid grid-cols-[56px_1fr] gap-2 text-[12.5px]">
+                <span className={`font-semibold ${MUST_TONE[m.status]}`}>{MUST_LABEL[m.status]}</span>
+                <span className="min-w-0 text-ink-2">{m.text}{m.proof ? <span className="block text-muted">Your resume: “…{m.proof}…”</span> : null}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </Card>
   );
 }

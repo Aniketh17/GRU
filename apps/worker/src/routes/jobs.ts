@@ -12,6 +12,7 @@ import { normalizeName } from "../domain/normalize.ts";
 import { log } from "../log/index.ts";
 import { getSettings } from "./settings.ts";
 import { refreshDedupe, titleNorm } from "../lib/dedupe.ts";
+import { DEFAULT_PROFILE, judgeJob, type CompanyHistory, type Profile, type Verdict } from "../jobs/verdict.ts";
 
 export const resumeRoutes = new Hono<AppEnv>();
 export const jobRoutes = new Hono<AppEnv>();
@@ -107,20 +108,51 @@ interface JobRow {
 }
 const JOB_COLS = "id, source, title, company, location, work_arrangement, employment_type, canonical_url, closing_at, description_enc, status, first_seen_at, source_account_id, source_gmail_id, dedupe_status, dedupe_reason, applied_app_id";
 
-async function scoreAndSave(env: Env, db: Db, resume: ActiveResume, j: JobRow, now: number): Promise<MatchResult> {
+export async function getProfile(db: Db): Promise<Profile> {
+  const row = await db.first<{ v: string }>("SELECT v FROM kv WHERE k = 'profile'");
+  try { return { ...DEFAULT_PROFILE, ...(JSON.parse(row?.v ?? "{}") as Partial<Profile>) }; } catch { return DEFAULT_PROFILE; }
+}
+
+/** What a verdict needs besides the job: Ani's profile and, per company, recent applications and fast rejections (one query). */
+export interface VerdictCtx { profile: Profile; history: Map<string, CompanyHistory> }
+export async function verdictContext(db: Db, now: number): Promise<VerdictCtx> {
+  const [profile, rows] = await Promise.all([
+    getProfile(db),
+    db.all<{ company_norm: string; applied_at: number | null; rej_at: number | null }>(
+      "SELECT a.company_norm, a.applied_at, (SELECT MIN(e.at) FROM events e WHERE e.app_id = a.id AND e.type = 'status:rejected' AND e.undone = 0) AS rej_at FROM applications a LIMIT 1000"),
+  ]);
+  const history = new Map<string, CompanyHistory>();
+  for (const r of rows) {
+    const h = history.get(r.company_norm) ?? { recent: 0, autoScreen: false };
+    if (r.applied_at && r.applied_at >= now - 30 * 86400) h.recent++;
+    if (r.applied_at && r.rej_at && r.rej_at - r.applied_at < 86400) h.autoScreen = true;
+    history.set(r.company_norm, h);
+  }
+  return { profile, history };
+}
+
+async function scoreAndSave(env: Env, db: Db, resume: ActiveResume, j: JobRow, now: number, ctx?: VerdictCtx): Promise<MatchResult> {
   const description = await decText(env, "jobs", "description_enc", j.id, j.description_enc);
   const m = scoreJob(resume.text, resume.facts, { title: j.title, company: j.company, location: j.location, work_arrangement: j.work_arrangement, employment_type: j.employment_type, description });
+  // A verdict needs the real posting: a title from a job alert gets none until the description is known.
+  let v: Verdict | null = null;
+  if (description && description.length >= 200) {
+    const c = ctx ?? (await verdictContext(db, now));
+    v = judgeJob(resume.text, resume.facts, { title: j.title, company: j.company, description }, c.profile, c.history.get(normalizeName(j.company ?? "")) ?? { recent: 0, autoScreen: false });
+  }
   const aadId = `${j.id}:${resume.id}`;
   const c = m.components;
   await db.run(
     `INSERT INTO job_matches (job_id, resume_profile_id, score, band, skills_score, role_score, experience_score, education_score, location_score, work_type_score, domain_score,
-       evidence_json_enc, gaps_json_enc, confidence, scored_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+       evidence_json_enc, gaps_json_enc, confidence, scored_at, verdict, verdict_rank, verdict_reason, verdict_json_enc) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
      ON CONFLICT(job_id, resume_profile_id) DO UPDATE SET score=excluded.score, band=excluded.band, skills_score=excluded.skills_score, role_score=excluded.role_score,
        experience_score=excluded.experience_score, education_score=excluded.education_score, location_score=excluded.location_score, work_type_score=excluded.work_type_score,
-       domain_score=excluded.domain_score, evidence_json_enc=excluded.evidence_json_enc, gaps_json_enc=excluded.gaps_json_enc, confidence=excluded.confidence, scored_at=excluded.scored_at`,
+       domain_score=excluded.domain_score, evidence_json_enc=excluded.evidence_json_enc, gaps_json_enc=excluded.gaps_json_enc, confidence=excluded.confidence, scored_at=excluded.scored_at,
+       verdict=excluded.verdict, verdict_rank=excluded.verdict_rank, verdict_reason=excluded.verdict_reason, verdict_json_enc=excluded.verdict_json_enc`,
     j.id, resume.id, m.score, m.band, c.skills, c.role, c.experience, c.education, c.location, c.work_type, c.domain,
     await encJson(env, "job_matches", "evidence_json_enc", aadId, { matched: m.matched, explanation: m.explanation, provisional: m.provisional }),
     await encJson(env, "job_matches", "gaps_json_enc", aadId, m.gaps), m.confidence, now,
+    v?.verdict ?? null, v?.rank ?? 1, v?.reason ?? null, v ? await encJson(env, "job_matches", "verdict_json_enc", aadId, { must: v.must, flags: v.flags }) : null,
   );
   return m;
 }
@@ -132,7 +164,8 @@ async function scorePending(env: Env, db: Db, resume: ActiveResume, now: number,
        (SELECT 1 FROM job_matches m WHERE m.job_id = j.id AND m.resume_profile_id = ?) LIMIT ?`,
     resume.id, limit,
   );
-  for (const r of rows) await scoreAndSave(env, db, resume, r, now);
+  const ctx = rows.length ? await verdictContext(db, now) : undefined;
+  for (const r of rows) await scoreAndSave(env, db, resume, r, now, ctx);
   return rows.length;
 }
 
@@ -142,25 +175,25 @@ export async function ensureScored(env: Env, db: Db, now: number, limit = 8): Pr
   if (resume) await scorePending(env, db, resume, now, limit);
 }
 
-interface ListRow extends JobRow { score: number | null; band: string | null; confidence: string | null; decision: string | null }
+interface ListRow extends JobRow { score: number | null; band: string | null; confidence: string | null; decision: string | null; verdict: string | null; verdict_reason: string | null }
 
 const present = (r: ListRow) => ({
   id: r.id, title: r.title, company: r.company, location: r.location, work_arrangement: r.work_arrangement, employment_type: r.employment_type,
   source: r.source, url: r.canonical_url, closing_at: r.closing_at, status: r.status, first_seen_at: r.first_seen_at,
-  score: r.score, band: r.band, confidence: r.confidence,
+  score: r.score, band: r.band, confidence: r.confidence, verdict: r.verdict, verdict_reason: r.verdict_reason,
   dedupe: r.dedupe_status === "likely_applied" || r.dedupe_status === "confirmed" ? { status: r.dedupe_status, reason: r.dedupe_reason, app_id: r.applied_app_id } : null,
   alert: r.source_account_id && r.source_gmail_id ? { account_id: r.source_account_id, gmail_id: r.source_gmail_id } : null,
 });
 
-const LIST_SQL = `SELECT ${JOB_COLS.split(", ").map((c) => `j.${c}`).join(", ")}, m.score, m.band, m.confidence, m.decision
+const LIST_SQL = `SELECT ${JOB_COLS.split(", ").map((c) => `j.${c}`).join(", ")}, m.score, m.band, m.confidence, m.decision, m.verdict, m.verdict_reason
   FROM jobs j LEFT JOIN job_matches m ON m.job_id = j.id AND m.resume_profile_id = (SELECT id FROM resume_profiles WHERE active = 1 LIMIT 1)`;
 
 /** Apply Tomorrow: suitable, open, not applied/dismissed, has a URL. Ranked by score, then closing date, then newest. */
 export async function applyTomorrow(db: Db, now: number, threshold: number, limit = 50): Promise<ReturnType<typeof present>[]> {
   const rows = await db.all<ListRow>(
-    `${LIST_SQL} WHERE j.status IN ('new','shortlisted','saved') AND j.dedupe_status IN ('none','not_same') AND m.score >= ? AND j.canonical_url IS NOT NULL
+    `${LIST_SQL} WHERE j.status IN ('new','shortlisted','saved') AND j.dedupe_status IN ('none','not_same') AND m.score >= ? AND COALESCE(m.verdict, '') != 'skip' AND j.canonical_url IS NOT NULL
        AND (j.closing_at IS NULL OR j.closing_at > ?)
-     ORDER BY m.score DESC, COALESCE(j.closing_at, 9999999999) ASC, j.first_seen_at DESC LIMIT ?`,
+     ORDER BY COALESCE(m.verdict_rank, 1) ASC, m.score DESC, COALESCE(j.closing_at, 9999999999) ASC, j.first_seen_at DESC LIMIT ?`,
     threshold, now, limit,
   );
   return rows.map(present);
@@ -187,8 +220,9 @@ jobRoutes.get("/", async (c) => {
   await refreshDedupe(db);
   const where: string[] = [];
   const params: (string | number)[] = [];
-  if (status === "open") where.push("j.status IN ('new','shortlisted','saved') AND j.dedupe_status IN ('none','not_same')");
-  else if (status !== "all") { where.push("j.status = ?"); params.push(status); }
+  if (status === "open") where.push("j.status IN ('new','shortlisted','saved') AND j.dedupe_status IN ('none','not_same') AND COALESCE(m.verdict, '') != 'skip'");
+  else if (status === "skipped") where.push("j.status IN ('new','shortlisted','saved') AND m.verdict = 'skip'");
+  else if (status !== "all" && status !== "skipped") { where.push("j.status = ?"); params.push(status); }
   if (band) { where.push("m.band = ?"); params.push(band); }
   const rows = await db.all<ListRow>(`${LIST_SQL} ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY COALESCE(m.score, -1) DESC, j.first_seen_at DESC LIMIT 50`, ...params);
   return c.json({ has_resume: Boolean(resume), items: rows.map(present) });
@@ -258,8 +292,8 @@ jobRoutes.get("/:id", async (c) => {
   const r = await db.first<ListRow>(`${LIST_SQL} WHERE j.id = ?`, id);
   if (!r) return c.json({ error: "not_found" }, 404);
   const resume = await activeResume(c.env, db);
-  const m = resume ? await db.first<{ skills_score: number; role_score: number; experience_score: number; education_score: number; location_score: number; work_type_score: number; domain_score: number; evidence_json_enc: string; gaps_json_enc: string }>(
-    "SELECT skills_score, role_score, experience_score, education_score, location_score, work_type_score, domain_score, evidence_json_enc, gaps_json_enc FROM job_matches WHERE job_id = ? AND resume_profile_id = ?", id, resume.id) : null;
+  const m = resume ? await db.first<{ skills_score: number; role_score: number; experience_score: number; education_score: number; location_score: number; work_type_score: number; domain_score: number; evidence_json_enc: string; gaps_json_enc: string; verdict_json_enc: string | null }>(
+    "SELECT skills_score, role_score, experience_score, education_score, location_score, work_type_score, domain_score, evidence_json_enc, gaps_json_enc, verdict_json_enc FROM job_matches WHERE job_id = ? AND resume_profile_id = ?", id, resume.id) : null;
   const aad = resume ? `${id}:${resume.id}` : "";
   return c.json({
     ...present(r),
@@ -269,6 +303,7 @@ jobRoutes.get("/:id", async (c) => {
           components: { skills: m.skills_score, role: m.role_score, experience: m.experience_score, education: m.education_score, location: m.location_score, work_type: m.work_type_score, domain: m.domain_score },
           evidence: await decJson<{ matched: { skill: string; evidence: string }[]; explanation: string; provisional: boolean }>(c.env, "job_matches", "evidence_json_enc", aad, m.evidence_json_enc),
           gaps: (await decJson<string[]>(c.env, "job_matches", "gaps_json_enc", aad, m.gaps_json_enc)) ?? [],
+          verdict: await decJson<{ must: { text: string; status: string; proof: string | null }[]; flags: string[] }>(c.env, "job_matches", "verdict_json_enc", aad, m.verdict_json_enc),
         }
       : null,
   });
@@ -287,6 +322,23 @@ jobRoutes.put("/:id/description", async (c) => {
   const resume = await activeResume(c.env, db);
   if (resume) await scoreAndSave(c.env, db, resume, { ...j, description_enc: enc }, nowSec());
   return c.json({ ok: true });
+});
+
+const ProfileBody = z.object({
+  years: z.number().int().min(0).max(40),
+  salary_floor: z.number().int().min(0).max(1_000_000),
+  excluded_employers: z.array(z.string().trim().min(1).max(80)).max(50),
+  per_company_limit: z.number().int().min(0).max(20),
+  work_rights: z.enum(["open", "resident", "sponsorship"]),
+});
+jobRoutes.get("/profile/me", async (c) => c.json(await getProfile(c.get("db"))));
+jobRoutes.put("/profile/me", async (c) => {
+  const b = ProfileBody.safeParse(await safeJson(c.req));
+  if (!b.success) return c.json({ error: "bad_request" }, 400);
+  const db = c.get("db");
+  // Verdicts depend on the profile: drop the cached matches so every job is judged again (a few per request).
+  await db.batch([db.stmt("INSERT INTO kv (k, v) VALUES ('profile', ?1) ON CONFLICT(k) DO UPDATE SET v = excluded.v", JSON.stringify(b.data)), db.stmt("DELETE FROM job_matches")]);
+  return c.json(b.data);
 });
 
 const Decision = z.object({ decision: z.enum(["shortlist", "save", "dismiss", "reopen"]) });

@@ -1,7 +1,7 @@
 // Settings cards for Phase 5 (resume profiles) and Phase 7 (export).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, type Allowance } from "../lib/api.ts";
+import { api, type Allowance, type SearchProfile, type SearchRules } from "../lib/api.ts";
 import { ResumeFileError, extractResumeText } from "../lib/resume-file.ts";
 import { Modal } from "./Dialog.tsx";
 import { useToast } from "./Toast.tsx";
@@ -221,6 +221,58 @@ export function SearchShortcutsCard() {
           ))}
         </ul>
       )}
+    </Card>
+  );
+}
+
+const list = (v: string): string[] => v.split(",").map((x) => x.trim()).filter(Boolean);
+
+/** What Ani is looking for: decides which feed postings are kept and how every job is judged (Apply / Stretch / Skip). */
+export function SearchProfileCard() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const pq = useQuery({ queryKey: ["searchProfile"], queryFn: api.searchProfile });
+  const rq = useQuery({ queryKey: ["searchRules"], queryFn: api.searchRules });
+  const [p, setP] = useState<SearchProfile | null>(null);
+  const [r, setR] = useState<{ titles: string; exclude: string; locations: string; fresh_days: number } | null>(null);
+  const [ex, setEx] = useState<string | null>(null);
+  const prof = p ?? pq.data;
+  const rules = r ?? (rq.data ? { titles: rq.data.titles.join(", "), exclude: rq.data.exclude.join(", "), locations: rq.data.locations.join(", "), fresh_days: rq.data.fresh_days } : null);
+  const save = useMutation({
+    mutationFn: async () => {
+      if (p || ex !== null) { const base = p ?? (pq.data as SearchProfile); await api.saveSearchProfile({ ...base, ...(ex !== null ? { excluded_employers: list(ex) } : {}) }); }
+      if (r) await api.saveSearchRules({ titles: list(r.titles), exclude: list(r.exclude), locations: list(r.locations), fresh_days: r.fresh_days } satisfies SearchRules);
+    },
+    onSuccess: () => { setP(null); setR(null); setEx(null); for (const k of ["searchProfile", "searchRules", "jobs"]) qc.invalidateQueries({ queryKey: [k] }); toast({ text: "Saved. Jobs are being judged again." }); },
+    onError: () => toast({ text: "Couldn’t save. Check the numbers." }),
+  });
+  if (!prof || !rules) return null;
+  const up = (x: Partial<SearchProfile>) => setP({ ...prof, ...x });
+  const ur = (x: Partial<typeof rules>) => setR({ ...rules, ...x });
+  return (
+    <Card className="flex flex-col gap-3 p-5" aria-labelledby="s-profile">
+      <div>
+        <h2 id="s-profile" className="m-0 text-[15px] font-semibold">What you’re looking for</h2>
+        <p className="m-0 text-[12.5px] text-muted">Decides which new postings GRU keeps from company job feeds, and how it judges each job: Apply, Stretch or Skip.</p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Job title words to look for" value={rules.titles} onChange={(e) => ur({ titles: e.target.value })} />
+        <Field label="Title words to leave out" value={rules.exclude} onChange={(e) => ur({ exclude: e.target.value })} />
+        <Field label="Places (or remote regions)" value={rules.locations} onChange={(e) => ur({ locations: e.target.value })} />
+        <Field label="Only postings from the last (days)" type="number" min={1} max={60} value={rules.fresh_days} onChange={(e) => ur({ fresh_days: Number(e.target.value) })} />
+        <Field label="Your years of experience" type="number" min={0} max={40} value={prof.years} onChange={(e) => up({ years: Number(e.target.value) })} />
+        <Field label="Lowest salary you’d take (NZD, 0 = any)" type="number" min={0} step={5000} value={prof.salary_floor} onChange={(e) => up({ salary_floor: Number(e.target.value) })} />
+        <Field label="Most applications per company in 30 days" type="number" min={0} max={20} value={prof.per_company_limit} onChange={(e) => up({ per_company_limit: Number(e.target.value) })} />
+        <label className="flex flex-col gap-1.5 text-[13px] font-medium">Work rights
+          <select value={prof.work_rights} onChange={(e) => up({ work_rights: e.target.value as SearchProfile["work_rights"] })} className="h-10 rounded-[10px] border border-line bg-surface px-3 text-[14px] font-normal">
+            <option value="open">Open work visa (e.g. post-study), no sponsorship needed</option>
+            <option value="resident">NZ citizen or resident</option>
+            <option value="sponsorship">I need visa sponsorship</option>
+          </select>
+        </label>
+      </div>
+      <Field label="Employers to skip (comma-separated)" value={ex ?? prof.excluded_employers.join(", ")} onChange={(e) => setEx(e.target.value)} />
+      <div><Button variant="primary" size="sm" disabled={(!p && !r && ex === null) || save.isPending} onClick={() => save.mutate()}>Save</Button></div>
     </Card>
   );
 }

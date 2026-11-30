@@ -294,7 +294,9 @@ test("Applications opens on 'Apply today' with good matches ready to apply; the 
   await expect(page.getByText("Senior Truck Driver Not A Match")).toHaveCount(0); // not a good match: not on today's list
 
   await page.getByRole("tab", { name: "Other jobs" }).click();
-  await expect(page.getByText("Senior Truck Driver Not A Match").first()).toBeVisible(); // the rest, with filters
+  await page.getByLabel("Show").selectOption("skipped"); // GRU's honest verdict: 10+ years asked, so Skip, with the reason
+  await expect(page.getByText("Senior Truck Driver Not A Match").first()).toBeVisible();
+  await expect(page.getByText(/asks for 10\+ years/).first()).toBeVisible();
   await expect(page.getByLabel("Match")).toBeVisible();
   await page.getByRole("tab", { name: "Tracked" }).click();
   await expect(page.getByRole("button", { name: "Add application", exact: true })).toBeVisible();

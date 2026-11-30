@@ -6,7 +6,7 @@ import { Modal } from "../components/Dialog.tsx";
 import { MailViewer } from "../components/MailViewer.tsx";
 import { PlusIcon } from "../components/Icons.tsx";
 import { useToast } from "../components/Toast.tsx";
-import { Banner, Button, Card, EmptyState, ErrorState, Field, PageHeader, Pill, Select, SkeletonRows, TextArea } from "../components/ui.tsx";
+import { Banner, Button, Card, EmptyState, ErrorState, Field, PageHeader, Pill, Select, SkeletonRows, TextArea, VerdictPill } from "../components/ui.tsx";
 import { ApiError, api, type Job, type JobInput } from "../lib/api.ts";
 import { dateInputToEpoch, formatShort } from "../lib/format.ts";
 
@@ -71,7 +71,7 @@ export function JobsPanel({ mode }: { mode: "apply" | "other" }) {
       {mode === "other" && (
         <div className="flex flex-wrap gap-2">
           <div className="w-44"><Select label="Show" value={view} onChange={(e) => setView(e.target.value)}>
-            <option value="open">All open</option><option value="dismissed">Dismissed</option><option value="applied">Applied</option>
+            <option value="open">All open</option><option value="skipped">Skipped by GRU</option><option value="dismissed">Dismissed</option><option value="applied">Applied</option>
           </Select></div>
           <div className="w-40"><Select label="Match" value={band} onChange={(e) => setBand(e.target.value)}>
             <option value="">Any</option><option value="strong">Strong 80+</option><option value="good">Good 65+</option><option value="possible">Possible 50+</option><option value="low">Low</option>
@@ -100,6 +100,7 @@ export function JobsPanel({ mode }: { mode: "apply" | "other" }) {
                     </span>
                   )}
                 </div>
+                {j.verdict_reason && <p className="m-0 flex items-start gap-2 text-[12.5px] text-ink-2"><VerdictPill verdict={j.verdict} /><span>{j.verdict_reason.replace(/^(Apply|Stretch|Skip): /, "")}</span></p>}
                 <p className="m-0 text-[12px] text-muted">Found {formatShort(j.first_seen_at)}{j.closing_at ? ` · closes ${formatShort(j.closing_at)}` : ""} · {j.source}{j.status !== "new" ? ` · ${j.status}` : ""}</p>
                 <div className="flex flex-wrap gap-2">
                   {j.alert && <Button size="sm" onClick={() => setAlertMail({ accountId: j.alert!.account_id, gmailId: j.alert!.gmail_id })}>From alert email</Button>}
