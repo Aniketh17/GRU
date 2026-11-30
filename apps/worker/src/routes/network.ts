@@ -15,6 +15,8 @@ import { aucklandDate } from "../lib/timezone.ts";
 import { aucklandToEpoch } from "../lib/when.ts";
 import { extractSkills } from "../jobs/scoring.ts";
 import { activeResume } from "./jobs.ts";
+import { importSeen } from "../jobs/sweep.ts";
+import { detectFromUrl } from "../lib/ats.ts";
 
 export const networkRoutes = new Hono<AppEnv>();
 
@@ -28,6 +30,13 @@ export const STARTER_COMPANIES = [
   "Xero", "Datacom", "Fisher & Paykel Healthcare", "Rocket Lab", "Trade Me", "Orion Health", "Pushpay", "Soul Machines", "Dawn Aerospace",
   "Spark New Zealand", "One NZ", "Air New Zealand", "Vista Group", "Serko", "Fonterra", "ASB", "ANZ New Zealand", "BNZ", "Westpac New Zealand",
   "Kiwibank", "Mercury", "Meridian Energy", "Contact Energy", "Mainfreight", "MetService", "Fletcher Building",
+] as const;
+
+/** NZ startups and growth tech companies worth a look (ideas to check, not a promise any is hiring). GRU probes each for a job feed. */
+export const STARTUP_IDEAS = [
+  "Halter", "Tracksuit", "Hnry", "Sharesies", "Partly", "Kami", "Akahu", "BlinkPay", "Centrapay", "Timely", "LawVu", "Tradify",
+  "Figured", "Unleashed Software", "Raygun", "PaySauce", "Parkable", "Montoux", "Mint Innovation", "Volpara Health", "Aroa Biosurgery",
+  "Crimson Education", "Education Perfect", "Soul Machines", "Dawn Aerospace", "Rocket Lab", "Pushpay", "Xero", "Serko", "Vista Group",
 ] as const;
 
 // ---------------------------------------------------------------- helpers
@@ -92,18 +101,21 @@ networkRoutes.put("/goals", async (c) => {
 });
 
 // ---------------------------------------------------------------- companies
-interface CoRow { id: number; name: string; priority: number; status: string; source: string; why_enc: string | null; people: number }
+interface CoRow { id: number; name: string; priority: number; status: string; source: string; why_enc: string | null; people: number; ats: string | null; feed_status: string; feed_open: number | null; feed_kept: number | null; feed_swept_at: number | null; website: string | null; about_enc: string | null; open_jobs: number }
 
-networkRoutes.get("/starter", (c) => c.json({ items: STARTER_COMPANIES, note: "Ideas to check, not a promise any of them is hiring." }));
+networkRoutes.get("/starter", (c) => c.json({ items: STARTER_COMPANIES, startups: STARTUP_IDEAS, note: "Ideas to check, not a promise any of them is hiring." }));
 
 networkRoutes.get("/companies", async (c) => {
   const rows = await c.get("db").all<CoRow>(
-    `SELECT c.id, c.name, c.priority, c.status, c.source, c.why_enc, (SELECT COUNT(*) FROM net_people p WHERE p.company_id = c.id) AS people
+    `SELECT c.id, c.name, c.priority, c.status, c.source, c.why_enc, c.ats, c.feed_status, c.feed_open, c.feed_kept, c.feed_swept_at, c.website, c.about_enc, (SELECT COUNT(*) FROM net_people p WHERE p.company_id = c.id) AS people,
+       (SELECT COUNT(*) FROM jobs j WHERE j.net_company_id = c.id AND j.status IN ('new','shortlisted','saved')) AS open_jobs
      FROM net_companies c ORDER BY c.priority, c.name LIMIT 300`);
-  return c.json({ items: await Promise.all(rows.map(async (r) => ({ id: r.id, name: r.name, priority: r.priority, status: r.status, source: r.source, people: r.people, why: await decText(c.env, "net_companies", "why_enc", r.id, r.why_enc) }))) });
+  return c.json({ items: await Promise.all(rows.map(async (r) => ({ id: r.id, name: r.name, priority: r.priority, status: r.status, source: r.source, people: r.people, why: await decText(c.env, "net_companies", "why_enc", r.id, r.why_enc),
+    feed: { ats: r.ats, status: r.feed_status, open: r.feed_open, kept: r.feed_kept, swept_at: r.feed_swept_at }, open_jobs: r.open_jobs, website: r.website,
+    about: await decText(c.env, "net_companies", "about_enc", r.id, r.about_enc) }))) });
 });
 
-const CoBody = z.object({ name: z.string().trim().min(1).max(120), priority: z.number().int().min(1).max(3).default(2), why: z.string().trim().max(500).optional(), source: z.enum(["manual", "starter", "application", "seen_hiring"]).default("manual") });
+const CoBody = z.object({ name: z.string().trim().min(1).max(120), priority: z.number().int().min(1).max(3).default(2), why: z.string().trim().max(500).optional(), source: z.enum(["manual", "starter", "application", "seen_hiring"]).default("manual"), careers_url: z.string().trim().url().max(500).optional(), website: z.string().trim().url().max(300).optional() });
 
 async function addCompany(c: { env: Env }, db: Db, v: z.infer<typeof CoBody>, now: number): Promise<number | null> {
   const norm = normalizeName(v.name);
@@ -113,7 +125,20 @@ async function addCompany(c: { env: Env }, db: Db, v: z.infer<typeof CoBody>, no
     v.name, norm, v.priority, v.source, now, now);
   if (!ins) return null; // already there
   if (v.why) await db.run("UPDATE net_companies SET why_enc = ? WHERE id = ?", await encText(c.env, "net_companies", "why_enc", ins.id, v.why), ins.id);
+  await setLinks(db, ins.id, v.careers_url, v.website);
   return ins.id;
+}
+
+/** A careers link on Greenhouse, Lever or Ashby names the job feed; a website gives "what they do". Both are checked on the next run. */
+async function setLinks(db: Db, id: number, careers?: string, website?: string): Promise<boolean> {
+  let ok = true;
+  if (careers) {
+    const f = detectFromUrl(careers);
+    if (f) await db.run("UPDATE net_companies SET ats = ?, ats_slug = ?, feed_status = 'unknown', feed_swept_at = NULL WHERE id = ?", f.ats, f.slug, id);
+    else ok = false;
+  }
+  if (website && /^https:\/\//i.test(website)) await db.run("UPDATE net_companies SET website = ?, about_checked_at = NULL WHERE id = ?", website, id);
+  return ok;
 }
 
 networkRoutes.post("/companies", async (c) => {
@@ -134,38 +159,19 @@ networkRoutes.post("/companies/bulk", async (c) => {
 });
 
 // Pulls in companies Ani already applied to or saw hiring in a job alert, so the list starts warm.
-networkRoutes.post("/companies/import-seen", async (c) => {
-  const db = c.get("db");
-  const now = nowSec();
-  const [apps, jobs] = await Promise.all([
-    db.all<{ company: string }>("SELECT DISTINCT company FROM applications WHERE company != '' LIMIT 150"),
-    db.all<{ company: string }>("SELECT DISTINCT company FROM jobs WHERE company IS NOT NULL AND company != '' AND status IN ('new','shortlisted','saved') LIMIT 150"),
-  ]);
-  const seen = new Set<string>();
-  const stmts = [];
-  for (const [list, source, status] of [[apps, "application", "applied"], [jobs, "seen_hiring", "not_contacted"]] as const) {
-    for (const r of list) {
-      const norm = normalizeName(r.company);
-      if (!norm || seen.has(norm)) continue;
-      seen.add(norm);
-      stmts.push(db.stmt("INSERT INTO net_companies (name, name_norm, priority, status, source, created_at, updated_at) VALUES (?, ?, 2, ?, ?, ?, ?) ON CONFLICT(name_norm) DO NOTHING", r.company, norm, status, source, now, now));
-    }
-  }
-  let added = 0;
-  for (let i = 0; i < stmts.length; i += 50) added += (await db.batch(stmts.slice(i, i + 50))).reduce((n, r) => n + (r.meta.changes ?? 0), 0);
-  return c.json({ added });
-});
+networkRoutes.post("/companies/import-seen", async (c) => c.json({ added: await importSeen(c.get("db"), nowSec()) }));
 
 networkRoutes.patch("/companies/:id", async (c) => {
   const id = Number(c.req.param("id"));
-  const b = z.object({ status: z.enum(CO_STATUS).optional(), priority: z.number().int().min(1).max(3).optional(), why: z.string().trim().max(500).optional() }).safeParse(await safeJson(c.req));
+  const b = z.object({ status: z.enum(CO_STATUS).optional(), priority: z.number().int().min(1).max(3).optional(), why: z.string().trim().max(500).optional(), careers_url: z.string().trim().url().max(500).optional(), website: z.string().trim().url().max(300).optional() }).safeParse(await safeJson(c.req));
   if (!b.success || !Number.isInteger(id)) return c.json({ error: "bad_request" }, 400);
   const db = c.get("db");
   const now = nowSec();
   if (b.data.status) await db.run("UPDATE net_companies SET status = ?, updated_at = ? WHERE id = ?", b.data.status, now, id);
   if (b.data.priority) await db.run("UPDATE net_companies SET priority = ?, updated_at = ? WHERE id = ?", b.data.priority, now, id);
   if (b.data.why !== undefined) await db.run("UPDATE net_companies SET why_enc = ?, updated_at = ? WHERE id = ?", b.data.why ? await encText(c.env, "net_companies", "why_enc", id, b.data.why) : null, now, id);
-  return c.json({ ok: true });
+  const linked = await setLinks(db, id, b.data.careers_url, b.data.website);
+  return linked ? c.json({ ok: true }) : c.json({ error: "unknown_careers_site" }, 422);
 });
 
 networkRoutes.delete("/companies/:id", async (c) => {

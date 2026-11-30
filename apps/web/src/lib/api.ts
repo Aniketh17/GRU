@@ -207,7 +207,8 @@ export interface TailorData { title: string; company: string | null; description
 export interface Allowance { voice: Meter; transcription: Meter; chat: Meter; tailor: Meter; writing: Meter; total: number; free_daily: number }
 interface Meter { used: number; cap: number }
 export interface NetPerson { id: number; company_id: number | null; company: string | null; name: string; role: string | null; url: string | null; how: string | null; stage: string; warmth: number; next_followup_at: number | null; last_touch_at: number | null }
-export interface NetCompany { id: number; name: string; priority: number; status: string; source: string; people: number; why: string | null }
+export interface NetCompany { id: number; name: string; priority: number; status: string; source: string; people: number; why: string | null; feed: { ats: string | null; status: string; open: number | null; kept: number | null; swept_at: number | null }; open_jobs: number; website: string | null; about: string | null }
+export interface SearchRules { titles: string[]; exclude: string[]; locations: string[]; fresh_days: number }
 export interface NetOverview {
   companies: { total: number; by_status: Record<string, number>; target: number };
   people: { total: number; by_stage: Record<string, number> };
@@ -324,13 +325,18 @@ export const api = {
   tailorData: (id: number) => request<TailorData>(`/api/jobs/${id}/tailor`),
   tailorGenerate: (id: number, d: { keywords: string[]; bullets: string[] }) => request<{ kit: Kit }>(`/api/jobs/${id}/tailor`, "POST", d),
   aiAllowance: () => request<Allowance>("/api/ai/allowance"),
+  feedsBig: () => request<{ items: { id: number; name: string; ats: "greenhouse" | "lever" | "ashby"; ats_slug: string }[]; rules: SearchRules }>("/api/feeds/big"),
+  feedsReport: (d: { company_id: number; postings: unknown[]; present: string[]; total: number }) => request<{ added: number }>("/api/feeds/report", "POST", d),
+  feedsRun: () => request<{ ok: true; found: number | null; big: number | null; none: number | null; unknown: number | null }>("/api/feeds/run", "POST", {}),
+  searchRules: () => request<SearchRules>("/api/feeds/rules"),
+  saveSearchRules: (d: SearchRules) => request<SearchRules>("/api/feeds/rules", "PUT", d),
   netOverview: () => request<NetOverview>("/api/network/overview"),
   netCompanies: () => request<{ items: NetCompany[] }>("/api/network/companies"),
-  netStarter: () => request<{ items: string[]; note: string }>("/api/network/starter"),
-  netAddCompany: (d: { name: string; priority?: number; why?: string }) => request<{ id: number }>("/api/network/companies", "POST", d),
+  netStarter: () => request<{ items: string[]; startups: string[]; note: string }>("/api/network/starter"),
+  netAddCompany: (d: { name: string; priority?: number; why?: string; careers_url?: string; website?: string }) => request<{ id: number }>("/api/network/companies", "POST", d),
   netBulk: (names: string[], source: "manual" | "starter" = "manual") => request<{ added: number }>("/api/network/companies/bulk", "POST", { names, source }),
   netImportSeen: () => request<{ added: number }>("/api/network/companies/import-seen", "POST", {}),
-  netPatchCompany: (id: number, d: { status?: string; priority?: number; why?: string }) => request<{ ok: true }>(`/api/network/companies/${id}`, "PATCH", d),
+  netPatchCompany: (id: number, d: { status?: string; priority?: number; why?: string; careers_url?: string; website?: string }) => request<{ ok: true }>(`/api/network/companies/${id}`, "PATCH", d),
   netDeleteCompany: (id: number) => request<{ deleted: true }>(`/api/network/companies/${id}`, "DELETE"),
   netPeople: (companyId?: number) => request<{ items: NetPerson[] }>(`/api/network/people${companyId ? `?company_id=${companyId}` : ""}`),
   netAddPerson: (d: { company_id?: number | null; name: string; role?: string; url?: string; how?: string }) => request<{ id: number }>("/api/network/people", "POST", d),

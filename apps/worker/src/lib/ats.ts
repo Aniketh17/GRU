@@ -1,0 +1,133 @@
+// Public job feeds (R7a, idea from the Fresh72 skill). Greenhouse, Lever and Ashby publish every company's open roles as JSON,
+// without login, for anyone to list. Pure functions only: the Worker and the browser share them.
+
+export type Ats = "greenhouse" | "lever" | "ashby";
+export const ATS_LIST: readonly Ats[] = ["greenhouse", "lever", "ashby"];
+
+/** Feeds bigger than this are not downloaded by the Worker (free plan: 10 ms CPU). The app sweeps them in the browser. */
+export const WORKER_MAX_FEED_BYTES = 900_000;
+export const MAX_DESCRIPTION = 12_000;
+
+export function feedUrl(ats: Ats, slug: string): string {
+  const s = encodeURIComponent(slug);
+  return ats === "greenhouse" ? `https://boards-api.greenhouse.io/v1/boards/${s}/jobs`
+    : ats === "lever" ? `https://api.lever.co/v0/postings/${s}?mode=json`
+    : `https://api.ashbyhq.com/posting-api/job-board/${s}`;
+}
+
+export const greenhouseJobUrl = (slug: string, id: string): string => `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(slug)}/jobs/${encodeURIComponent(id)}`;
+
+/** A careers link Ani pastes, e.g. jobs.lever.co/acme or boards.greenhouse.io/acme, names the feed directly. */
+export function detectFromUrl(url: string): { ats: Ats; slug: string } | null {
+  let u: URL;
+  try { u = new URL(url.trim()); } catch { return null; }
+  const host = u.hostname.toLowerCase();
+  const first = u.pathname.split("/").filter(Boolean)[0] ?? "";
+  const slug = decodeURIComponent(first).toLowerCase();
+  if (!/^[a-z0-9][a-z0-9._-]{0,80}$/.test(slug)) {
+    const gh = u.searchParams.get("for");
+    return host.endsWith("greenhouse.io") && gh ? { ats: "greenhouse", slug: gh.toLowerCase() } : null;
+  }
+  if (host === "jobs.lever.co" || host === "api.lever.co") return { ats: "lever", slug: host === "api.lever.co" ? (u.pathname.split("/")[3] ?? slug) : slug };
+  if (host === "jobs.ashbyhq.com") return { ats: "ashby", slug };
+  if (host.endsWith("greenhouse.io")) {
+    if (host === "boards-api.greenhouse.io") return { ats: "greenhouse", slug: (u.pathname.split("/")[3] ?? "").toLowerCase() };
+    if (slug === "embed") { const f = u.searchParams.get("for"); return f ? { ats: "greenhouse", slug: f.toLowerCase() } : null; }
+    return { ats: "greenhouse", slug };
+  }
+  return null;
+}
+
+/** Likely feed names for a company: "Fisher & Paykel Healthcare" -> fisherpaykelhealthcare, fisher-paykel-healthcare, fisherpaykel. */
+export function slugCandidates(name: string): string[] {
+  const words = name.toLowerCase().replace(/&/g, " ").replace(/\b(ltd|limited|inc|nz|new zealand|group|co|corp|corporation|the)\b/g, " ")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9\s-]/g, " ").split(/[\s-]+/).filter(Boolean);
+  if (words.length === 0) return [];
+  const out = [words.join(""), words.join("-"), words.length > 2 ? words.slice(0, 2).join("") : ""];
+  return [...new Set(out.filter((s) => s.length >= 2 && s.length <= 60))];
+}
+
+export interface Posting { id: string; title: string; location: string; url: string; posted_at: number | null; description: string | null; employment_type: string | null }
+
+const str = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+const toSec = (v: unknown): number | null => {
+  if (typeof v === "number") return Math.floor(v > 1e12 ? v / 1000 : v);
+  if (typeof v === "string" && v) { const t = Date.parse(v); return Number.isNaN(t) ? null : Math.floor(t / 1000); }
+  return null;
+};
+
+const ENT: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", rsquo: "'", lsquo: "'", ldquo: '"', rdquo: '"', ndash: "-", mdash: "-", hellip: "..." };
+export function plainText(htmlish: string): string {
+  const once = (s: string) => s.replace(/&#(\d+);/g, (_m, n: string) => String.fromCodePoint(Math.min(Number(n), 0x10ffff)))
+    .replace(/&#x([0-9a-f]+);/gi, (_m, n: string) => String.fromCodePoint(Math.min(parseInt(n, 16), 0x10ffff)))
+    .replace(/&([a-z]+);/gi, (m, n: string) => ENT[n.toLowerCase()] ?? m);
+  const decoded = /&lt;[a-z/]/i.test(htmlish) ? once(htmlish) : htmlish; // Greenhouse sends escaped HTML
+  return once(decoded.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, " ").replace(/<\s*(br|\/p|\/div|\/li|\/h[1-6]|li)\b[^>]*>/gi, "\n").replace(/<[^>]+>/g, " "))
+    .replace(/[ \t\r\f\v\u00a0]+/g, " ").replace(/\n\s*/g, "\n").trim().slice(0, MAX_DESCRIPTION);
+}
+
+/** Every posting on a feed (not filtered). Bad shapes give an empty list, never an exception. */
+export function parseFeed(ats: Ats, data: unknown): Posting[] {
+  const out: Posting[] = [];
+  if (ats === "greenhouse") {
+    for (const j of ((data as { jobs?: unknown[] })?.jobs ?? []) as Record<string, unknown>[]) {
+      const loc = (j.location as { name?: unknown } | undefined)?.name;
+      out.push({ id: str(j.id), title: str(j.title).trim(), location: str(loc), url: str(j.absolute_url), posted_at: toSec(j.first_published) ?? toSec(j.updated_at), description: typeof j.content === "string" ? plainText(j.content) : null, employment_type: null });
+    }
+  } else if (ats === "lever") {
+    for (const j of (Array.isArray(data) ? data : []) as Record<string, unknown>[]) {
+      const cat = (j.categories ?? {}) as Record<string, unknown>;
+      const lists = (Array.isArray(j.lists) ? j.lists : []) as { text?: unknown; content?: unknown }[];
+      const desc = [str(j.descriptionPlain), ...lists.map((l) => `${str(l.text)}\n${plainText(str(l.content))}`), str(j.additionalPlain)].filter(Boolean).join("\n\n");
+      out.push({ id: str(j.id), title: str(j.text).trim(), location: [str(cat.location), ...(Array.isArray(cat.allLocations) ? cat.allLocations.map(str) : [])].filter(Boolean).join(" / "), url: str(j.hostedUrl), posted_at: toSec(j.createdAt), description: desc ? desc.slice(0, MAX_DESCRIPTION) : null, employment_type: str(cat.commitment) || null });
+    }
+  } else {
+    for (const j of ((data as { jobs?: unknown[] })?.jobs ?? []) as Record<string, unknown>[]) {
+      if (j.isListed === false) continue;
+      const sec = (Array.isArray(j.secondaryLocations) ? j.secondaryLocations : []) as { location?: unknown }[];
+      const loc = [str(j.location), ...sec.map((s) => str(s.location)), j.isRemote === true ? "Remote" : ""].filter(Boolean).join(" / ");
+      const d = str(j.descriptionPlain) || (typeof j.descriptionHtml === "string" ? plainText(j.descriptionHtml) : "");
+      out.push({ id: str(j.id), title: str(j.title).trim(), location: loc, url: str(j.jobUrl), posted_at: toSec(j.publishedAt), description: d ? d.slice(0, MAX_DESCRIPTION) : null, employment_type: str(j.employmentType) || null });
+    }
+  }
+  return out.filter((p) => p.id && p.title && /^https:\/\//.test(p.url));
+}
+
+// ------------------------------------------------------------------ what counts as a fit for Ani's search
+export interface SearchRules { titles: string[]; exclude: string[]; locations: string[]; fresh_days: number }
+export const DEFAULT_RULES: SearchRules = {
+  titles: ["engineer", "developer", "software", "data", "analyst", "machine learning", "ml", "ai", "scientist", "devops", "platform", "backend", "frontend", "full stack", "cloud", "graduate", "intern", "junior", "automation", "qa", "test"],
+  exclude: ["senior", "sr", "lead", "principal", "staff", "manager", "director", "head of", "vp", "architect", "chief"],
+  locations: ["new zealand", "nz", "auckland", "wellington", "christchurch", "hamilton", "dunedin", "tauranga", "palmerston north", "nelson", "queenstown", "napier", "apac", "asia pacific", "anz", "oceania", "worldwide", "anywhere"],
+  fresh_days: 7,
+};
+
+const word = (t: string) => new RegExp(`(?<![a-z0-9])${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`, "i");
+const NOT_NZ_REMOTE = /\b(us|u\.s\.|usa|united states|canada|uk|united kingdom|europe|emea|eu|americas|north america|latam|india|germany|france|spain|poland|brazil|mexico|est|pst|cet)\b/i;
+
+export function locationFits(location: string, rules: SearchRules = DEFAULT_RULES): boolean {
+  const l = location.toLowerCase();
+  if (rules.locations.some((x) => word(x).test(l))) return true;
+  // "Remote" with no other region named is worth a look; "Remote - US" is not.
+  return /\bremote\b/i.test(l) && !NOT_NZ_REMOTE.test(l.replace(/\bremote\b/gi, ""));
+}
+
+export function titleFits(title: string, rules: SearchRules = DEFAULT_RULES): boolean {
+  const t = title.toLowerCase();
+  if (rules.exclude.some((x) => word(x).test(t))) return false;
+  return rules.titles.length === 0 || rules.titles.some((x) => word(x).test(t));
+}
+
+export function keep(p: Posting, now: number, rules: SearchRules = DEFAULT_RULES): boolean {
+  if (!titleFits(p.title, rules) || !locationFits(p.location, rules)) return false;
+  return p.posted_at === null || p.posted_at >= now - rules.fresh_days * 86400;
+}
+
+/** "What they do" from a company homepage: its own meta description, no AI. */
+export function aboutFromHtml(html: string): string | null {
+  const head = html.slice(0, 80_000);
+  const meta = (name: string) => new RegExp(`<meta[^>]+(?:name|property)=["']${name}["'][^>]*content=["']([^"']{20,400})["']|<meta[^>]+content=["']([^"']{20,400})["'][^>]*(?:name|property)=["']${name}["']`, "i").exec(head);
+  const m = meta("description") ?? meta("og:description") ?? meta("twitter:description");
+  const text = m ? (m[1] ?? m[2] ?? "") : "";
+  return text ? plainText(text).slice(0, 300) : null;
+}

@@ -1,6 +1,7 @@
 // Desktop (≥1024 px): 248 px sidebar. Mobile: bottom tab bar with safe-area padding.
 // Only sections that have shipped appear (Jobs, Interviews, Review, Agenda, Notes join in later phases).
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { sweepBigFeeds } from "../lib/feedsweep.ts";
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
 import { api } from "../lib/api.ts";
@@ -99,6 +100,12 @@ function TabBar() {
 export function AppShell() {
   const health = useQuery({ queryKey: ["health"], queryFn: api.health, staleTime: 60_000 });
   const { refresh, busy } = useRefresh();
+  // Big company job feeds are swept here in the browser (quietly, every 6 hours at most) because they are too large for the free Worker.
+  const qcShell = useQueryClient();
+  useEffect(() => {
+    const t = window.setTimeout(() => { void sweepBigFeeds().then((n) => { if (n > 0) void qcShell.invalidateQueries({ queryKey: ["jobs"] }); }).catch(() => undefined); }, 4000);
+    return () => window.clearTimeout(t);
+  }, [qcShell]);
   const [searching, setSearching] = useState(false);
   const section = useLocation().pathname.split("/")[1] ?? "";
   useEffect(() => {

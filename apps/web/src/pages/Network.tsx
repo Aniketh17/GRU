@@ -8,10 +8,13 @@ import { PlusIcon } from "../components/Icons.tsx";
 import { useToast } from "../components/Toast.tsx";
 import { Button, Card, EmptyState, Field, PageHeader, Pill, Select, SkeletonRows, TextArea, cx } from "../components/ui.tsx";
 import { api, type NetCompany, type NetPerson } from "../lib/api.ts";
+import { sweepBigFeeds } from "../lib/feedsweep.ts";
 import { formatRelative, formatShort } from "../lib/format.ts";
 
 const CO_STATUS: [string, string][] = [["not_contacted", "Not contacted"], ["researching", "Researching"], ["contacted", "Contacted"], ["conversation", "In conversation"], ["referral", "Referral"], ["applied", "Applied"]];
 const STAGES: [string, string][] = [["to_reach", "To reach out"], ["drafted", "Message drafted"], ["sent", "Sent"], ["replied", "Replied"], ["call_booked", "Call booked"], ["call_done", "Call done"], ["thanked", "Thank-you sent"]];
+const feedLabel = (c: NetCompany): string =>
+  c.feed.status === "found" || c.feed.status === "big" ? `Job feed: ${c.feed.open ?? 0} open on ${c.feed.ats}` : c.feed.status === "none" ? "No public job feed" : c.feed.status === "error" ? "Job feed unreachable" : "Looking for a job feed…";
 const label = (list: [string, string][], k: string): string => list.find(([x]) => x === k)?.[1] ?? k;
 const TABS = [["week", "This week"], ["companies", "Companies"], ["people", "People"]] as const;
 type Tab = (typeof TABS)[number][0];
@@ -112,7 +115,7 @@ function Companies({ onOpenPerson }: { onOpenPerson: (id: number) => void }) {
   const [open, setOpen] = useState<NetCompany | null>(null);
   const [starter, setStarter] = useState(false);
   const done = () => qc.invalidateQueries({ queryKey: ["net"] });
-  const imp = useMutation({ mutationFn: api.netImportSeen, onSuccess: (r) => { done(); toast({ text: r.added ? `Added ${r.added} companies from your applications and job alerts` : "Nothing new to add" }); } });
+  const run = useMutation({ mutationFn: async () => { const r = await api.feedsRun(); await sweepBigFeeds(true).catch(() => 0); return r; }, onSuccess: () => { done(); qc.invalidateQueries({ queryKey: ["jobs"] }); toast({ text: "Checked. New roles that fit appear in Apply today." }); }, onError: () => toast({ text: "Couldn’t check right now" }) });
   const set = useMutation({ mutationFn: (v: { id: number; status: string }) => api.netPatchCompany(v.id, { status: v.status }), onSuccess: done });
   const items = q.data?.items ?? [];
   return (
@@ -120,8 +123,9 @@ function Companies({ onOpenPerson }: { onOpenPerson: (id: number) => void }) {
       <div className="flex flex-wrap gap-2">
         <Button variant="primary" size="sm" className="rounded-full" onClick={() => setAdding(true)}><PlusIcon size={14} />Add companies</Button>
         <Button size="sm" onClick={() => setStarter(true)}>Starter ideas</Button>
-        <Button size="sm" onClick={() => imp.mutate()} disabled={imp.isPending}>Import from my applications and alerts</Button>
+        <Button size="sm" onClick={() => run.mutate()} disabled={run.isPending}>{run.isPending ? "Checking…" : "Check job feeds now"}</Button>
       </div>
+      {items.length > 0 && <FeedSummary items={items} />}
       {q.isPending ? <SkeletonRows rows={3} label="Loading" /> : items.length === 0 ? (
         <Card><EmptyState title="Start your list of 100">Add companies you’d love to work at, import the ones you’ve already seen, or start from the ideas list.</EmptyState></Card>
       ) : (
@@ -132,6 +136,10 @@ function Companies({ onOpenPerson }: { onOpenPerson: (id: number) => void }) {
                 <button type="button" onClick={() => setOpen(c)} className="min-w-0 cursor-pointer text-left">
                   <span className="block truncate text-[14.5px] font-semibold">{c.name}</span>
                   <span className="block text-[12px] text-muted">{c.people} {c.people === 1 ? "person" : "people"}{c.source !== "manual" ? ` · ${c.source === "starter" ? "idea" : c.source === "application" ? "applied" : "seen hiring"}` : ""}</span>
+                  <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                    {c.open_jobs > 0 && <Pill tone="accent">{c.open_jobs} role{c.open_jobs === 1 ? "" : "s"} for you</Pill>}
+                    <span className="text-[11.5px] text-muted">{feedLabel(c)}</span>
+                  </span>
                 </button>
                 <select aria-label={`Status for ${c.name}`} value={c.status} onChange={(e) => set.mutate({ id: c.id, status: e.target.value })} className="h-8 rounded-lg border border-line bg-surface px-2 text-[12.5px]">
                   {CO_STATUS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -165,17 +173,25 @@ function Starter({ existing, onClose, onDone }: { existing: string[]; onClose: (
   const toast = useToast();
   const q = useQuery({ queryKey: ["net", "starter"], queryFn: api.netStarter });
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const save = useMutation({ mutationFn: () => api.netBulk([...picked], "starter"), onSuccess: (r) => { toast({ text: `Added ${r.added}` }); onDone(); onClose(); } });
+  const save = useMutation({ mutationFn: (names: string[]) => api.netBulk(names, "starter"), onSuccess: (r) => { toast({ text: `Added ${r.added}. GRU will look for their job feeds automatically.` }); onDone(); onClose(); } });
+  const fresh = (list: string[] | undefined) => (list ?? []).filter((n) => !existing.includes(n.toLowerCase()));
+  const startups = fresh(q.data?.startups);
   const toggle = (n: string) => setPicked((s) => { const x = new Set(s); if (x.has(n)) x.delete(n); else x.add(n); return x; });
   return (
     <Modal open onClose={onClose} title="Starter ideas">
       <p className="m-0 text-[12.5px] text-muted">{q.data?.note ?? "Loading…"} Check each one is a fit and still active before reaching out.</p>
+      {startups.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-sunken p-3">
+          <span className="text-[13px]"><strong>NZ startups and tech companies</strong> ({startups.length}): GRU checks each for open roles.</span>
+          <Button size="sm" variant="primary" disabled={save.isPending} onClick={() => save.mutate(startups)}>Add all {startups.length}</Button>
+        </div>
+      )}
       <ul className="m-0 grid max-h-[40dvh] list-none grid-cols-2 gap-1 overflow-y-auto p-0">
-        {(q.data?.items ?? []).filter((n) => !existing.includes(n.toLowerCase())).map((n) => (
+        {[...startups, ...fresh(q.data?.items).filter((n) => !startups.includes(n))].map((n) => (
           <li key={n}><label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={picked.has(n)} onChange={() => toggle(n)} />{n}</label></li>
         ))}
       </ul>
-      <Button variant="primary" disabled={picked.size === 0 || save.isPending} onClick={() => save.mutate()}>Add {picked.size} selected</Button>
+      <Button variant="primary" disabled={picked.size === 0 || save.isPending} onClick={() => save.mutate([...picked])}>Add {picked.size} selected</Button>
     </Modal>
   );
 }
@@ -196,6 +212,9 @@ function CompanyDialog({ company, onClose, onOpenPerson }: { company: NetCompany
   return (
     <Modal open onClose={onClose} title={company.name} wide>
       {company.why && <p className="m-0 text-[13px] text-ink-2">{company.why}</p>}
+      {company.about && <p className="m-0 text-[13px] text-ink-2"><span className="text-muted">What they do (from their website): </span>{company.about}</p>}
+      <p className="m-0 text-[12.5px] text-muted">{feedLabel(company)}{company.open_jobs > 0 ? ` · ${company.open_jobs} fit your search (in Apply today)` : ""}</p>
+      <CompanyLinks company={company} />
       <div>
         <h3 className="m-0 mb-1 text-[13px] font-semibold">Find people (opens a search in a new tab)</h3>
         <div className="flex flex-wrap gap-2">
@@ -344,3 +363,38 @@ function PersonDialog({ id, onClose }: { id: number; onClose: () => void }) {
 }
 
 export type { NetPerson };
+
+function FeedSummary({ items }: { items: NetCompany[] }) {
+  const withFeed = items.filter((c) => c.feed.status === "found" || c.feed.status === "big").length;
+  const pending = items.filter((c) => c.feed.status === "unknown").length;
+  const roles = items.reduce((n, c) => n + c.open_jobs, 0);
+  return (
+    <p className="m-0 text-[12.5px] text-muted">
+      {withFeed} of {items.length} companies have a public job feed that GRU checks every few hours{pending ? ` (${pending} still to look up)` : ""}.
+      {" "}{roles} open role{roles === 1 ? "" : "s"} fit your search; they’re in Apply today. Companies you apply to or see in job alerts are added automatically.
+    </p>
+  );
+}
+
+/** Careers link (names the job feed when it is on Greenhouse, Lever or Ashby) and website (for "what they do"). */
+function CompanyLinks({ company }: { company: NetCompany }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [careers, setCareers] = useState("");
+  const [site, setSite] = useState(company.website ?? "");
+  const save = useMutation({
+    mutationFn: () => api.netPatchCompany(company.id, { ...(careers.trim() ? { careers_url: careers.trim() } : {}), ...(site.trim() && site.trim() !== company.website ? { website: site.trim() } : {}) }),
+    onSuccess: () => { setCareers(""); qc.invalidateQueries({ queryKey: ["net"] }); toast({ text: "Saved. GRU checks it on its next run, within a few minutes." }); },
+    onError: () => toast({ text: "GRU can read careers links on Greenhouse, Lever or Ashby only, and the website must start with https://" }),
+  });
+  return (
+    <details>
+      <summary className="cursor-pointer text-[12.5px] text-accent-text">Careers link and website</summary>
+      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+        <Field label="Careers page link (Greenhouse, Lever or Ashby)" type="url" placeholder="https://jobs.lever.co/…" value={careers} onChange={(e) => setCareers(e.target.value)} />
+        <Field label="Website" type="url" placeholder="https://" value={site} onChange={(e) => setSite(e.target.value)} />
+      </div>
+      <Button size="sm" className="mt-2" disabled={save.isPending || (!careers.trim() && site.trim() === (company.website ?? ""))} onClick={() => save.mutate()}>Save links</Button>
+    </details>
+  );
+}
