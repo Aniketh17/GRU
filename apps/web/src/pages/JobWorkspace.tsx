@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { Modal } from "../components/Dialog.tsx";
 import { MailViewer } from "../components/MailViewer.tsx";
 import { TailorTab } from "../components/TailorTab.tsx";
+import { ApplyPack } from "../components/ApplyPack.tsx";
 import { useToast } from "../components/Toast.tsx";
 import { Banner, Button, Card, ErrorState, Pill, SkeletonRows, TextArea, VerdictPill, cx } from "../components/ui.tsx";
 import { ApiError, api, type JobDetail } from "../lib/api.ts";
@@ -12,7 +13,7 @@ import { formatShort } from "../lib/format.ts";
 
 const BAND_TONE = { strong: "accent", good: "accent", possible: "amber", low: "neutral" } as const;
 const DIM: Record<string, [string, number]> = { skills: ["Skills", 35], role: ["Role", 20], experience: ["Experience", 15], education: ["Education", 10], location: ["Location", 10], work_type: ["Employment type", 5], domain: ["Domain", 5] };
-const TABS = [["overview", "Overview"], ["fit", "Fit"], ["tailor", "Tailor CV"], ["insights", "Insights"]] as const;
+const TABS = [["overview", "Overview"], ["fit", "Fit"], ["tailor", "Tailor CV"], ["apply", "Apply pack"], ["insights", "Insights"]] as const;
 type Tab = (typeof TABS)[number][0];
 
 export function JobWorkspacePage() {
@@ -78,16 +79,17 @@ export function JobWorkspacePage() {
         {done && j.dedupe?.app_id && <Link to={`/applications/${j.dedupe.app_id}?status=all`} className="inline-flex h-9 items-center rounded-[10px] border border-line px-3 text-[13px] font-medium text-ink no-underline">View application</Link>}
       </div>
 
-      <div role="tablist" aria-label="Job sections" className="flex gap-1 border-b border-line">
+      <div role="tablist" aria-label="Job sections" className="-mx-4 flex gap-1 overflow-x-auto border-b border-line px-4 sm:mx-0 sm:px-0">
         {TABS.map(([k, label]) => (
           <button key={k} role="tab" type="button" aria-selected={tab === k} onClick={() => setTab(k)}
-            className={cx("-mb-px cursor-pointer border-b-2 px-3 py-2 text-[13.5px]", tab === k ? "border-accent font-semibold text-ink" : "border-transparent text-muted hover:text-ink")}>{label}</button>
+            className={cx("-mb-px flex-none cursor-pointer border-b-2 px-3 py-2 text-[13.5px] whitespace-nowrap", tab === k ? "border-accent font-semibold text-ink" : "border-transparent text-muted hover:text-ink")}>{label}</button>
         ))}
       </div>
 
       {tab === "overview" && <Overview id={id} j={j} onMail={() => setMail(true)} refresh={refresh} />}
       {tab === "fit" && <Fit j={j} />}
       {tab === "tailor" && <TailorTab id={id} onNeedPosting={() => setTab("overview")} />}
+      {tab === "apply" && <ApplyPack id={id} />}
       {tab === "insights" && <Insights id={id} />}
 
       {mail && j.alert && <MailViewer accountId={j.alert.account_id} gmailId={j.alert.gmail_id} onClose={() => setMail(false)} />}

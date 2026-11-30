@@ -37,7 +37,21 @@ resumeRoutes.get("/:id", async (c) => {
   const id = Number(c.req.param("id"));
   const r = await c.get("db").first<ResumeRow>("SELECT id, version, label, resume_text_enc, structured_json_enc, active, created_at FROM resume_profiles WHERE id = ?", id);
   if (!r) return c.json({ error: "not_found" }, 404);
-  return c.json({ id: r.id, label: r.label, version: r.version, active: r.active === 1, text: await decText(c.env, "resume_profiles", "resume_text_enc", r.id, r.resume_text_enc) });
+  const lx = await c.get("db").first<{ latex_enc: string | null }>("SELECT latex_enc FROM resume_profiles WHERE id = ?", id);
+  return c.json({ id: r.id, label: r.label, version: r.version, active: r.active === 1, text: await decText(c.env, "resume_profiles", "resume_text_enc", r.id, r.resume_text_enc), latex: await decText(c.env, "resume_profiles", "latex_enc", r.id, lx?.latex_enc ?? null) });
+});
+
+// The LaTeX source of a resume version: tailored copies are built from it (on the device) for Overleaf.
+resumeRoutes.put("/:id/latex", async (c) => {
+  const id = Number(c.req.param("id"));
+  const b = z.object({ latex: z.string().max(80_000) }).safeParse(await safeJson(c.req));
+  if (!b.success || !Number.isInteger(id)) return c.json({ error: "bad_request" }, 400);
+  const db = c.get("db");
+  if (!(await db.first("SELECT id FROM resume_profiles WHERE id = ?", id))) return c.json({ error: "not_found" }, 404);
+  const v = b.data.latex.trim();
+  if (v && !/\\begin\{document\}/.test(v)) return c.json({ error: "not_latex" }, 422);
+  await db.run("UPDATE resume_profiles SET latex_enc = ? WHERE id = ?", v ? await encText(c.env, "resume_profiles", "latex_enc", id, v) : null, id);
+  return c.json({ ok: true });
 });
 
 async function saveResume(env: Env, db: Db, id: number, text: string, label: string, now: number) {

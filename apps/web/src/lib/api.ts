@@ -202,9 +202,10 @@ export interface InboxData {
   items: InboxItem[]; blocked: string[]; classes: string[];
   applications: { id: number; company: string; role: string | null; status: string }[];
 }
-export interface KitRewrite { index: number; original: string; text: string; grounded: boolean; flagged: string[] }
+export interface KitRewrite { index: number; original: string; text: string; grounded: boolean; flagged: string[]; style?: string[] }
+export interface JobAnswers { why_role: string; why_company: string; source: "ai" | "template"; created_at: number }
 export interface Kit { rewrites: KitRewrite[]; summary: string | null; summary_flagged: string[]; fingerprint: string; model: string | null; created_at: number }
-export interface TailorData { title: string; company: string | null; description: string | null; resume: { id: number; text: string } | null; kit: Kit | null; stale: boolean }
+export interface TailorData { title: string; company: string | null; description: string | null; resume: { id: number; text: string } | null; kit: Kit | null; stale: boolean; answers: JobAnswers | null; latex: string | null }
 export interface Allowance { voice: Meter; transcription: Meter; chat: Meter; tailor: Meter; writing: Meter; total: number; free_daily: number }
 interface Meter { used: number; cap: number }
 export interface NetPerson { id: number; company_id: number | null; company: string | null; name: string; role: string | null; url: string | null; how: string | null; stage: string; warmth: number; next_followup_at: number | null; last_touch_at: number | null }
@@ -326,6 +327,10 @@ export const api = {
   jobDescription: (id: number, description: string) => request<{ ok: true }>(`/api/jobs/${id}/description`, "PUT", { description }),
   tailorData: (id: number) => request<TailorData>(`/api/jobs/${id}/tailor`),
   tailorGenerate: (id: number, d: { keywords: string[]; bullets: string[] }) => request<{ kit: Kit }>(`/api/jobs/${id}/tailor`, "POST", d),
+  tailorAnswers: (id: number, proof: string[]) => request<{ answers: JobAnswers }>(`/api/jobs/${id}/answers`, "POST", { proof }),
+  standardAnswers: () => request<Record<string, string>>("/api/jobs/profile/answers"),
+  saveStandardAnswers: (d: Record<string, string>) => request<Record<string, string>>("/api/jobs/profile/answers", "PUT", d),
+  saveLatex: (id: number, latex: string) => request<{ ok: true }>(`/api/resume-profiles/${id}/latex`, "PUT", { latex }),
   aiAllowance: () => request<Allowance>("/api/ai/allowance"),
   feedsBig: () => request<{ items: { id: number; name: string; ats: "greenhouse" | "lever" | "ashby"; ats_slug: string }[]; rules: SearchRules }>("/api/feeds/big"),
   feedsReport: (d: { company_id: number; postings: unknown[]; present: string[]; total: number }) => request<{ added: number }>("/api/feeds/report", "POST", d),
@@ -348,7 +353,7 @@ export const api = {
   netPatchPerson: (id: number, d: { stage?: string; warmth?: number; next_followup_at?: number | null }) => request<{ ok: true }>(`/api/network/people/${id}`, "PATCH", d),
   netDeletePerson: (id: number) => request<{ deleted: true }>(`/api/network/people/${id}`, "DELETE"),
   netTouch: (id: number, d: { kind: string; note?: string; followup_days?: number }) => request<{ ok: true; stage: string }>(`/api/network/people/${id}/touch`, "POST", d),
-  netDraft: (id: number, d: { kind: string; polish?: boolean }) => request<NetDraft>(`/api/network/people/${id}/draft`, "POST", d),
+  netDraft: (id: number, d: { kind: string; polish?: boolean; job_id?: number }) => request<NetDraft>(`/api/network/people/${id}/draft`, "POST", d),
   netGoals: (d: { outreach: number; conversations: number }) => request<{ outreach: number; conversations: number }>("/api/network/goals", "PUT", d),
   insights: () => request<Insights>("/api/insights"),
   prefs: () => request<Prefs>("/api/insights/prefs"),
@@ -365,7 +370,7 @@ export const api = {
   markApplied: (id: number, d: { link_application_id?: number; create_new?: boolean } = {}) => request<{ ok: true; app_id: number }>(`/api/jobs/${id}/mark-applied`, "POST", d),
   deleteJob: (id: number) => request<{ deleted: true }>(`/api/jobs/${id}`, "DELETE"),
   resumes: () => request<{ items: ResumeProfile[] }>("/api/resume-profiles"),
-  getResume: (id: number) => request<{ id: number; label: string; text: string | null }>(`/api/resume-profiles/${id}`),
+  getResume: (id: number) => request<{ id: number; label: string; text: string | null; latex: string | null }>(`/api/resume-profiles/${id}`),
   saveResume: (d: { label: string; text: string }) => request<{ id: number }>("/api/resume-profiles", "POST", d),
   updateResume: (id: number, d: { label: string; text: string }) => request<{ ok: true }>(`/api/resume-profiles/${id}`, "PATCH", d),
   activateResume: (id: number) => request<{ ok: true }>(`/api/resume-profiles/${id}/activate`, "POST"),

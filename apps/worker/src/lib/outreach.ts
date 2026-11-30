@@ -1,9 +1,11 @@
 // Curiosity-first outreach drafts (Revamp 3E). Never asks for a job: it asks about their work, their path, the skills they look for
 // and the problems they are solving. Pure templates, so they work with no AI allowance; the AI may only polish the wording.
-export type DraftKind = "connect" | "coffee" | "followup" | "thanks" | "questions";
-export const DRAFT_KINDS: readonly DraftKind[] = ["connect", "coffee", "followup", "thanks", "questions"];
+export type DraftKind = "connect" | "coffee" | "followup" | "thanks" | "questions" | "referral" | "referral_followup";
+export const DRAFT_KINDS: readonly DraftKind[] = ["connect", "coffee", "followup", "thanks", "questions", "referral", "referral_followup"];
+/** Referral notes are only for after Ani has applied; every other draft stays curiosity-first and never asks for a job. */
+export const REFERRAL_KINDS: readonly DraftKind[] = ["referral", "referral_followup"];
 
-export interface DraftInput { personName: string; role: string | null; company: string | null; skills: string[]; yourName: string | null }
+export interface DraftInput { personName: string; role: string | null; company: string | null; skills: string[]; yourName: string | null; job?: { title: string; url: string | null } | null }
 
 const first = (n: string): string => n.trim().split(/\s+/)[0] ?? n;
 const list = (xs: string[]): string => (xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
@@ -31,6 +33,14 @@ export function draft(kind: DraftKind, i: DraftInput): { text: string; limit: nu
       return { limit: null, text: `Hi ${them},\n\nJust a gentle nudge on my earlier note. I'm still curious about ${work}, and a short chat would mean a lot. Completely fine if you're busy.${sign}` };
     case "thanks":
       return { limit: null, text: `Hi ${them},\n\nThank you for taking the time to talk. I really appreciated hearing [one specific thing you learned], and it's changed how I'm thinking about [what you'll do next]. I'll [one concrete step you'll take] and would love to tell you how it goes.${sign}\n\n(Fill in the [brackets] with something real, it's what makes a thank-you land.)` };
+    case "referral": {
+      const role = i.job?.title ?? "a role";
+      const fit = i.skills.length ? ` I build with ${list(i.skills.slice(0, 2))}.` : "";
+      const full = `Hi ${them}, I just applied for the ${role} role${at}.${fit} Would be glad to connect.`;
+      return { text: full.length <= 200 ? full : `Hi ${them}, I just applied for the ${role} role${at}. Would be glad to connect.`.slice(0, 200), limit: 200 };
+    }
+    case "referral_followup":
+      return { limit: null, text: `Thanks for connecting, ${them}. I applied for the ${i.job?.title ?? "[role]"} role${at}${i.job?.url ? ` (${i.job.url})` : ""}. If it seems like a fit, would you be open to referring me through your internal referral system, or passing my resume to the hiring manager? Happy to send it over, and no worries at all if not.${sign}` };
     case "questions":
       return { limit: null, text: [
         `What does a normal week look like in ${work}?`,

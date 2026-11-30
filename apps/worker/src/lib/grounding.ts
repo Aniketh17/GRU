@@ -38,3 +38,10 @@ export function checkGrounded(rewrite: string, resume: string): Grounding {
   for (const s of extractSkills(rewrite)) if (!have.has(s)) flagged.add(s);
   return { ok: flagged.size === 0, flagged: [...flagged].slice(0, 8) };
 }
+
+/** Words that make a resume or a message sound generic. Flagged, never silently changed. */
+export const CLICHES = ["passionate", "spearheaded", "synergy", "synergies", "results-driven", "results driven", "cutting-edge", "cutting edge", "seamlessly", "delve", "leverage", "leveraged", "dynamic", "go-getter", "rockstar", "ninja", "guru", "thought leader", "best-in-class", "hard-working", "detail-oriented", "team player", "i am excited to apply", "i hope this message finds you well"];
+export function cliches(text: string): string[] {
+  const t = text.toLowerCase();
+  return CLICHES.filter((c) => new RegExp(`(?<![a-z])${c.replace(/[-]/g, "[- ]")}(?![a-z])`).test(t));
+}

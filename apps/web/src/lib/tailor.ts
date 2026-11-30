@@ -1,6 +1,7 @@
 // Tailor analysis (Revamp 3B), computed on the device from the resume and the pasted posting. No network, no AI:
 // every keyword is a term really in the posting, every achievement/bullet is a line really in the resume (grounded by construction).
 import { extractSkills } from "../../../worker/src/jobs/scoring.ts";
+import { isTechnicalRole } from "./latex.ts";
 
 const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const termRe = (t: string, flags = "gi"): RegExp => new RegExp(`(?<![A-Za-z0-9+#])${esc(t)}(?![A-Za-z0-9+#])`, flags);
@@ -95,7 +96,7 @@ export function analyse(resume: string, posting: string, title = ""): TailorAnal
       summary: topSkills.length ? `${title ? `${title} candidate` : "Candidate"} with hands-on ${topSkills.length === 1 ? topSkills[0] : `${topSkills.slice(0, -1).join(", ")} and ${topSkills.at(-1)}`} experience.` : null,
       skillsOrder: haveSkills.slice(0, 12),
       trim: scored.filter((b) => b.score === 0).slice(-2).map((b) => b.text),
-      length: entry ? "One page" : "One to two pages",
+      length: isTechnicalRole(title) ? "Up to two pages (technical role)" : "One page",
     },
   };
 }

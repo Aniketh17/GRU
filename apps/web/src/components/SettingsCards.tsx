@@ -40,6 +40,13 @@ export function ResumeCard() {
       setReading(false);
     }
   };
+  const [latex, setLatex] = useState<{ id: number; text: string } | null>(null);
+  const openLatex = async (id: number) => setLatex({ id, text: (await api.getResume(id)).latex ?? "" });
+  const saveLatex = useMutation({
+    mutationFn: (l: { id: number; text: string }) => api.saveLatex(l.id, l.text),
+    onSuccess: () => { setLatex(null); qc.invalidateQueries({ queryKey: ["tailor"] }); toast({ text: "LaTeX saved. Tailored .tex files are built from it." }); },
+    onError: () => toast({ text: "That doesn’t look like a LaTeX document (it needs \\begin{document})." }),
+  });
   const open = async (id: number) => {
     const r = await api.getResume(id);
     setEdit({ id, label: r.label, text: r.text ?? "" });
@@ -64,11 +71,20 @@ export function ResumeCard() {
             <p className="m-0 text-[12px] text-muted">{r.skills.length ? `Skills found: ${r.skills.slice(0, 14).join(", ")}${r.skills.length > 14 ? "…" : ""}` : "No known skills detected yet."}</p>
             <div className="flex gap-2">
               <Button size="sm" onClick={() => open(r.id)}>Edit</Button>
+              <Button size="sm" onClick={() => openLatex(r.id)}>LaTeX</Button>
               <Button size="sm" variant="quiet" onClick={() => remove.mutate(r.id)}>Delete</Button>
             </div>
           </li>
         ))}
       </ul>
+      {latex && (
+        <Modal open onClose={() => setLatex(null)} title="Resume LaTeX source" wide>
+          <p className="m-0 text-[12.5px] text-muted">Paste your .tex (from Overleaf: Menu, then Download Source) or pick the file. Stored encrypted; each job’s Tailor CV tab gives you a copy with that job’s edits.</p>
+          <input type="file" accept=".tex,text/x-tex,text/plain" className="text-[12.5px]" onChange={(e) => { const f = e.target.files?.[0]; if (f) void f.text().then((t) => setLatex({ ...latex, text: t })); e.target.value = ""; }} />
+          <TextArea label="LaTeX" rows={12} maxLength={80000} value={latex.text} onChange={(e) => setLatex({ ...latex, text: e.target.value })} />
+          <Button variant="primary" disabled={saveLatex.isPending} onClick={() => saveLatex.mutate(latex)}>Save LaTeX</Button>
+        </Modal>
+      )}
       {edit && (
         <Modal open onClose={() => setEdit(null)} title={edit.id ? "Edit resume" : "Add resume"} wide>
           <label className="flex cursor-pointer flex-col gap-1.5 rounded-[10px] border border-dashed border-line-strong px-4 py-3 text-[13px]">
@@ -263,9 +279,9 @@ export function SearchProfileCard() {
         <Field label="Your years of experience" type="number" min={0} max={40} value={prof.years} onChange={(e) => up({ years: Number(e.target.value) })} />
         <Field label="Lowest salary you’d take (NZD, 0 = any)" type="number" min={0} step={5000} value={prof.salary_floor} onChange={(e) => up({ salary_floor: Number(e.target.value) })} />
         <Field label="Most applications per company in 30 days" type="number" min={0} max={20} value={prof.per_company_limit} onChange={(e) => up({ per_company_limit: Number(e.target.value) })} />
-        <label className="flex flex-col gap-1.5 text-[13px] font-medium">Work rights
-          <select value={prof.work_rights} onChange={(e) => up({ work_rights: e.target.value as SearchProfile["work_rights"] })} className="h-10 rounded-[10px] border border-line bg-surface px-3 text-[14px] font-normal">
-            <option value="open">Open work visa (e.g. post-study), no sponsorship needed</option>
+        <label className="flex min-w-0 flex-col gap-1.5 text-[13px] font-medium">Work rights
+          <select value={prof.work_rights} onChange={(e) => up({ work_rights: e.target.value as SearchProfile["work_rights"] })} className="h-10 w-full min-w-0 rounded-[10px] border border-line bg-surface px-3 text-[14px] font-normal">
+            <option value="open">Open work visa, no sponsorship</option>
             <option value="resident">NZ citizen or resident</option>
             <option value="sponsorship">I need visa sponsorship</option>
           </select>
@@ -273,6 +289,38 @@ export function SearchProfileCard() {
       </div>
       <Field label="Employers to skip (comma-separated)" value={ex ?? prof.excluded_employers.join(", ")} onChange={(e) => setEx(e.target.value)} />
       <div><Button variant="primary" size="sm" disabled={(!p && !r && ex === null) || save.isPending} onClick={() => save.mutate()}>Save</Button></div>
+    </Card>
+  );
+}
+
+const STANDARD_FIELDS: [string, string][] = [
+  ["full_name", "Full name"], ["email", "Email"], ["phone", "Phone"], ["city", "City"], ["linkedin", "LinkedIn"], ["portfolio", "Portfolio / GitHub"],
+  ["work_rights", "Work rights"], ["notice", "Notice period / start date"], ["salary", "Salary expectation"], ["relocate", "Willing to relocate"], ["heard", "How did you hear about us"],
+];
+
+/** Fixed answers for application forms, filled once and shown in every job's Apply pack. Encrypted at rest. */
+export function StandardAnswersCard() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const q = useQuery({ queryKey: ["standardAnswers"], queryFn: api.standardAnswers });
+  const [d, setD] = useState<Record<string, string> | null>(null);
+  const v = d ?? q.data;
+  const save = useMutation({
+    mutationFn: () => api.saveStandardAnswers(Object.fromEntries(Object.entries(d ?? {}).map(([k, x]) => [k, x.trim()]))),
+    onSuccess: () => { setD(null); qc.invalidateQueries({ queryKey: ["standardAnswers"] }); toast({ text: "Standard answers saved" }); },
+    onError: () => toast({ text: "Couldn’t save" }),
+  });
+  if (!v) return null;
+  return (
+    <Card className="flex flex-col gap-3 p-5" aria-labelledby="s-answers">
+      <div id="s-answers">
+        <h2 className="m-0 text-[15px] font-semibold">Standard application answers</h2>
+        <p className="m-0 text-[12.5px] text-muted">Filled once, ready to copy into every application form from the job’s Apply pack. Encrypted.</p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {STANDARD_FIELDS.map(([k, label]) => <Field key={k} label={label} value={v[k] ?? ""} onChange={(e) => setD({ ...v, [k]: e.target.value })} />)}
+      </div>
+      <div><Button variant="primary" size="sm" disabled={!d || save.isPending} onClick={() => save.mutate()}>Save</Button></div>
     </Card>
   );
 }

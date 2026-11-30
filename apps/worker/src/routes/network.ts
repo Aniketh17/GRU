@@ -10,7 +10,7 @@ import { safeJson } from "../http/hygiene.ts";
 import { llmNeurons, releaseNeurons, reserveNeurons } from "../lib/aibudget.ts";
 import { decText, encText } from "../lib/enc.ts";
 import { checkGrounded } from "../lib/grounding.ts";
-import { DRAFT_KINDS, asksForJob, draft, nameFromResume, type DraftKind } from "../lib/outreach.ts";
+import { DRAFT_KINDS, REFERRAL_KINDS, asksForJob, draft, nameFromResume, type DraftKind } from "../lib/outreach.ts";
 import { aucklandDate } from "../lib/timezone.ts";
 import { aucklandToEpoch } from "../lib/when.ts";
 import { extractSkills } from "../jobs/scoring.ts";
@@ -297,7 +297,7 @@ interface ModelResult { response?: unknown; choices?: { message?: { content?: un
 
 networkRoutes.post("/people/:id/draft", async (c) => {
   const id = Number(c.req.param("id"));
-  const b = z.object({ kind: z.enum(DRAFT_KINDS as readonly [DraftKind, ...DraftKind[]]), polish: z.boolean().optional() }).safeParse(await safeJson(c.req));
+  const b = z.object({ kind: z.enum(DRAFT_KINDS as readonly [DraftKind, ...DraftKind[]]), polish: z.boolean().optional(), job_id: z.number().int().positive().optional() }).safeParse(await safeJson(c.req));
   if (!b.success || !Number.isInteger(id)) return c.json({ error: "bad_request" }, 400);
   const db = c.get("db");
   const r = await db.first<PersonRow & { company: string | null }>(
@@ -306,7 +306,9 @@ networkRoutes.post("/people/:id/draft", async (c) => {
   if (!r) return c.json({ error: "not_found" }, 404);
   const person = await presentPerson(c.env, r, r.company);
   const resume = await activeResume(c.env, db);
-  const input = { personName: person.name, role: person.role, company: person.company, skills: resume ? extractSkills(resume.text).slice(0, 3) : [], yourName: resume ? nameFromResume(resume.text) : null };
+  const referral = REFERRAL_KINDS.includes(b.data.kind);
+  const job = referral && b.data.job_id ? await db.first<{ title: string; company: string | null; canonical_url: string | null }>("SELECT title, company, canonical_url FROM jobs WHERE id = ?", b.data.job_id) : null;
+  const input = { personName: person.name, role: person.role, company: job?.company ?? person.company, skills: resume ? extractSkills(resume.text).slice(0, 3) : [], yourName: resume ? nameFromResume(resume.text) : null, job: job ? { title: job.title, url: job.canonical_url } : null };
   const base = draft(b.data.kind, input);
   const out = { text: base.text, limit: base.limit, source: "template" as "template" | "ai", note: null as string | null };
 
@@ -321,7 +323,7 @@ networkRoutes.post("/people/:id/draft", async (c) => {
         const reasoning = model.includes("gemma-4") ? { chat_template_kwargs: { enable_thinking: false }, reasoning_effort: "none" } : {};
         const res = (await c.env.AI.run(model as never, { messages: [{ role: "system", content: sys }, { role: "user", content: base.text }], max_tokens: 260, temperature: 0.5, ...reasoning } as never)) as ModelResult;
         const text = String(res.response ?? res.choices?.[0]?.message?.content ?? "").trim();
-        const ok = text.length > 20 && (!base.limit || text.length <= base.limit) && !asksForJob(text) && (resume ? checkGrounded(text, `${resume.text}\n${base.text}`).ok : true);
+        const ok = text.length > 20 && (!base.limit || text.length <= base.limit) && (referral || !asksForJob(text)) && (resume ? checkGrounded(text, `${resume.text}\n${base.text}`).ok : true);
         if (!ok) { await releaseNeurons(db, "write", reserve, now); out.note = "The reworded version added something that isn’t yours to claim, so this is the standard wording."; continue; }
         out.text = text; out.source = "ai";
         break;
