@@ -5,7 +5,7 @@
 import type { Db } from "../db/client.ts";
 import { normalizeName } from "../domain/normalize.ts";
 import type { Env } from "../env.ts";
-import { ATS_ALL, ATS_LIST, DEFAULT_RULES, WORKER_MAX_FEED_BYTES, aboutFromHtml, feedUrl, greenhouseJobUrl, keep, parseFeed, plainText, slugCandidates, type Ats, type Posting, type SearchRules } from "../lib/ats.ts";
+import { ATS_ALL, ATS_LIST, DEFAULT_RULES, WORKDAY_GLOBAL, parseWorkday, workdayBody, workdayJobUrl, workdayListUrl, WORKER_MAX_FEED_BYTES, aboutFromHtml, feedUrl, greenhouseJobUrl, keep, parseFeed, plainText, slugCandidates, type Ats, type Posting, type SearchRules } from "../lib/ats.ts";
 import { titleNorm } from "../lib/dedupe.ts";
 import { encText } from "../lib/enc.ts";
 import { aucklandDate } from "../lib/timezone.ts";
@@ -71,7 +71,7 @@ function charged(db: Db, fetchFn: typeof fetch, url: string, init?: RequestInit)
  * Stores the postings that fit Ani's search as jobs (with their description, encrypted), marks jobs that are no longer on the
  * feed as closed, and records the feed's size. `present` = every posting URL on the feed, kept or not. Four database calls.
  */
-export async function ingest(env: Env, db: Db, co: Company, ats: Ats, kept: Posting[], present: Set<string>, total: number, now: number): Promise<number> {
+export async function ingest(env: Env, db: Db, co: Company, ats: Ats, kept: Posting[], present: Set<string> | null, total: number, now: number): Promise<number> {
   const existing = await db.all<{ id: number; canonical_url: string | null; status: string }>(
     "SELECT id, canonical_url, status FROM jobs WHERE net_company_id = ? ORDER BY id DESC LIMIT 600", co.id);
   const have = new Set(existing.map((e) => e.canonical_url));
@@ -83,8 +83,8 @@ export async function ingest(env: Env, db: Db, co: Company, ats: Ats, kept: Post
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
       ats, ats, p.id, p.url, p.title.slice(0, 200), titleNorm(p.title), co.name, norm, p.location.slice(0, 120) || null, p.employment_type?.slice(0, 60) ?? null, p.posted_at, now, now, now, now, co.id)));
   }
-  const presentCanon = new Set([...present].map(canonUrl));
-  const closed = existing.filter((e) => ["new", "shortlisted", "saved"].includes(e.status) && e.canonical_url && !presentCanon.has(e.canonical_url)).map((e) => e.id);
+  const presentCanon = present ? new Set([...present].map(canonUrl)) : null;
+  const closed = presentCanon ? existing.filter((e) => ["new", "shortlisted", "saved"].includes(e.status) && e.canonical_url && !presentCanon.has(e.canonical_url)).map((e) => e.id) : [];
   const withDesc = fresh.filter((p) => p.description);
   const ids = withDesc.length
     ? await db.all<{ id: number; canonical_url: string }>(`SELECT id, canonical_url FROM jobs WHERE net_company_id = ? AND description_enc IS NULL AND first_seen_at = ?`, co.id, now)
@@ -105,7 +105,8 @@ export async function ingest(env: Env, db: Db, co: Company, ats: Ats, kept: Post
   return fresh.length;
 }
 
-async function sweepOne(env: Env, db: Db, co: Company & { ats: Ats; ats_slug: string }, rules: SearchRules, now: number, fetchFn: typeof fetch): Promise<void> {
+async function sweepOne(env: Env, db: Db, co: Company & { ats: Ats; ats_slug: string; feed_open?: number | null }, rules: SearchRules, now: number, fetchFn: typeof fetch): Promise<void> {
+  if (co.ats === "workday") return sweepWorkday(env, db, co, rules, now, fetchFn);
   let res: Response;
   try { res = await charged(db, fetchFn, feedUrl(co.ats, co.ats_slug), { headers: { Accept: "application/json" } }); }
   catch { res = new Response(null, { status: 599 }); }
@@ -116,6 +117,30 @@ async function sweepOne(env: Env, db: Db, co: Company & { ats: Ats; ats_slug: st
   let all: Posting[] = [];
   try { all = parseFeed(co.ats, JSON.parse(text)); } catch { /* unreadable feed: treated as empty */ }
   await ingest(env, db, co, co.ats, all.filter((p) => keep(p, now, rules)), new Set(all.map((p) => p.url)), all.length, now);
+}
+
+/** Workday: newest 20 roles (or the 20 best "New Zealand" matches for a global employer), filtered like every other feed. */
+async function sweepWorkday(env: Env, db: Db, co: Company & { ats_slug: string; feed_open?: number | null }, rules: SearchRules, now: number, fetchFn: typeof fetch): Promise<void> {
+  const url = workdayListUrl(co.ats_slug);
+  if (!url) { await db.run("UPDATE net_companies SET feed_status = 'error', feed_swept_at = ? WHERE id = ?", now, co.id); return; }
+  const global = (co.feed_open ?? 0) > WORKDAY_GLOBAL;
+  let data: { total?: number } | null = null;
+  try {
+    const res = await charged(db, fetchFn, url, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: workdayBody(global) });
+    const text = res.ok ? await readCapped(res, 400_000) : (await res.body?.cancel(), null);
+    data = text ? (JSON.parse(text) as { total?: number }) : null;
+  } catch { data = null; }
+  if (!data) { await db.run("UPDATE net_companies SET feed_status = 'error', feed_swept_at = ? WHERE id = ?", now, co.id); return; }
+  // First look at a big global site: note its size and search it for New Zealand roles on the next run instead.
+  if (!global && (data.total ?? 0) > WORKDAY_GLOBAL) {
+    await db.run("UPDATE net_companies SET feed_status = 'found', ats = 'workday', feed_open = ?, feed_swept_at = NULL WHERE id = ?", data.total ?? 0, co.id);
+    return;
+  }
+  const all = parseWorkday(data, co.ats_slug, now);
+  // A first look at the whole site tells GRU whether this is a global employer (then it searches for NZ roles from now on).
+  const total = global ? Math.max(co.feed_open ?? 0, WORKDAY_GLOBAL + 1) : (data.total ?? all.length);
+  // Only the newest page is read, so jobs further down are not "gone": never close Workday jobs from a partial list.
+  await ingest(env, db, co, "workday", all.filter((p) => keep(p, now, rules)), null, total, now);
 }
 
 /** Tries likely feed names for one company. A hit is swept straight away with the body already downloaded. */
@@ -161,6 +186,18 @@ async function discoverOne(db: Db, co: Company & { website: string | null }, now
   log("careers_discovered", { status, system: d.ats ?? d.system ?? "none" });
 }
 
+/** Text that alert emails sometimes put where the company should be: places, job conditions, sentences, email fragments. */
+export function looksLikeCompany(name: string): boolean {
+  const n = name.trim();
+  if (n.length < 2 || n.length > 60 || n.includes("@")) return false;
+  if (n.split(/\s+/).length > 6) return false;
+  if (/^(private advertiser|confidential|anonymous|undisclosed|company)$/i.test(n)) return false;
+  if (/\b(full[- ]time|part[- ]time|fte|contract|permanent|casual|hybrid|on-?site|remote)\b/i.test(n)) return false;
+  if (/^(north|south) island\b|^(auckland|wellington|christchurch|hamilton|dunedin|tauranga|nelson|napier)( city)?(,|\s*-|$)/i.test(n)) return false;
+  if (/^(deliver|build|help|join|work|we|our|you|be)\b/i.test(n)) return false; // a sentence, not a name
+  return true;
+}
+
 /** Companies Ani applied to, or saw hiring in a job alert, join Network automatically (no button to press). */
 export async function importSeen(db: Db, now: number): Promise<number> {
   const [apps, jobs] = await Promise.all([
@@ -172,7 +209,7 @@ export async function importSeen(db: Db, now: number): Promise<number> {
   for (const [list, source, status] of [[apps, "application", "applied"], [jobs, "seen_hiring", "not_contacted"]] as const) {
     for (const r of list) {
       const norm = normalizeName(r.company);
-      if (!norm || seen.has(norm)) continue;
+      if (!norm || seen.has(norm) || !looksLikeCompany(r.company)) continue;
       seen.add(norm);
       stmts.push(db.stmt("INSERT INTO net_companies (name, name_norm, priority, status, source, created_at, updated_at) VALUES (?, ?, 2, ?, ?, ?, ?) ON CONFLICT(name_norm) DO NOTHING", r.company, norm, status, source, now, now));
     }
@@ -199,16 +236,16 @@ export async function runSweep(env: Env, db: Db, now: number, fetchFn: typeof fe
     await repairNames(db);
     const [probe, due, about, toDiscover] = await Promise.all([
       db.first<Company>("SELECT id, name FROM net_companies WHERE feed_status = 'unknown' ORDER BY (ats IS NULL), priority, id LIMIT 1"),
-      db.all<Company & { ats: Ats; ats_slug: string }>(
-        "SELECT id, name, ats, ats_slug FROM net_companies WHERE feed_status IN ('found','error') AND ats IS NOT NULL AND ats_slug IS NOT NULL AND COALESCE(feed_swept_at, 0) < ? ORDER BY COALESCE(feed_swept_at, 0) LIMIT 2", now - RESWEEP_SECONDS),
+      db.all<Company & { ats: Ats; ats_slug: string; feed_open: number | null }>(
+        "SELECT id, name, ats, ats_slug, feed_open FROM net_companies WHERE feed_status IN ('found','error') AND ats IS NOT NULL AND ats_slug IS NOT NULL AND COALESCE(feed_swept_at, 0) < ? ORDER BY COALESCE(feed_swept_at, 0) LIMIT 2", now - RESWEEP_SECONDS),
       db.first<{ id: number; website: string }>("SELECT id, website FROM net_companies WHERE website IS NOT NULL AND about_checked_at IS NULL LIMIT 1"),
       db.first<Company & { website: string | null }>("SELECT id, name, website FROM net_companies WHERE feed_status = 'discover' ORDER BY priority, id LIMIT 1"),
     ]);
 
     // A company with a careers link Ani pasted already knows its feed: sweep it now.
     if (probe && db.budget.remaining >= reserve + PER_FEED_CALLS) {
-      const known = await db.first<{ ats: Ats | null; ats_slug: string | null }>("SELECT ats, ats_slug FROM net_companies WHERE id = ?", probe.id);
-      if (known?.ats && known.ats_slug && (ATS_ALL as readonly string[]).includes(known.ats)) await sweepOne(env, db, { ...probe, ats: known.ats, ats_slug: known.ats_slug }, rules, now, fetchFn);
+      const known = await db.first<{ ats: Ats | null; ats_slug: string | null; feed_open: number | null }>("SELECT ats, ats_slug, feed_open FROM net_companies WHERE id = ?", probe.id);
+      if (known?.ats && known.ats_slug && (ATS_ALL as readonly string[]).includes(known.ats)) await sweepOne(env, db, { ...probe, ats: known.ats, ats_slug: known.ats_slug, feed_open: known.feed_open }, rules, now, fetchFn);
       else await probeOne(env, db, probe, rules, now, fetchFn, reserve);
     }
     for (const co of due) {
@@ -216,16 +253,19 @@ export async function runSweep(env: Env, db: Db, now: number, fetchFn: typeof fe
       await sweepOne(env, db, co, rules, now, fetchFn);
     }
     if (toDiscover && db.budget.remaining >= reserve + 7) await discoverOne(db, toDiscover, now, fetchFn, reserve + 1);
-    const nodesc = db.budget.remaining >= reserve + 3 ? await db.all<{ id: number; external_id: string; ats_slug: string }>(
-      `SELECT j.id, j.external_id, c.ats_slug FROM jobs j JOIN net_companies c ON c.id = j.net_company_id
-       WHERE j.description_enc IS NULL AND j.source = 'greenhouse' AND j.status IN ('new','shortlisted','saved') AND j.external_id IS NOT NULL ORDER BY j.id DESC LIMIT 3`) : [];
+    const nodesc = db.budget.remaining >= reserve + 3 ? await db.all<{ id: number; external_id: string; source: string; ats_slug: string }>(
+      `SELECT j.id, j.external_id, j.source, c.ats_slug FROM jobs j JOIN net_companies c ON c.id = j.net_company_id
+       WHERE j.description_enc IS NULL AND j.source IN ('greenhouse','workday') AND j.status IN ('new','shortlisted','saved') AND j.external_id IS NOT NULL ORDER BY j.id DESC LIMIT 3`) : [];
     // Greenhouse lists jobs without their text: fetch the full posting for new ones, so they are scored on the real description.
     for (const j of nodesc) {
       if (db.budget.remaining < reserve + 2) break;
       try {
-        const res = await charged(db, fetchFn, greenhouseJobUrl(j.ats_slug, j.external_id));
+        const url = j.source === "workday" ? workdayJobUrl(j.ats_slug, j.external_id) : greenhouseJobUrl(j.ats_slug, j.external_id);
+        if (!url) continue;
+        const res = await charged(db, fetchFn, url, { headers: { Accept: "application/json" } });
         const text = res.ok ? await readCapped(res, 300_000) : (await res.body?.cancel(), null);
-        const content = text ? (JSON.parse(text) as { content?: string }).content : null;
+        const parsed = text ? (JSON.parse(text) as { content?: string; jobPostingInfo?: { jobDescription?: string } }) : null;
+        const content = parsed?.content ?? parsed?.jobPostingInfo?.jobDescription ?? null;
         await db.run("UPDATE jobs SET description_enc = ? WHERE id = ?", await encText(env, "jobs", "description_enc", j.id, content ? plainText(content) : "(No description published.)"), j.id);
       } catch { /* next run */ }
     }

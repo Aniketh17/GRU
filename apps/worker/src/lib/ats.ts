@@ -1,10 +1,52 @@
 // Public job feeds (R7a, idea from the Fresh72 skill). Greenhouse, Lever and Ashby publish every company's open roles as JSON,
 // without login, for anyone to list. Pure functions only: the Worker and the browser share them.
 
-export type Ats = "greenhouse" | "lever" | "ashby" | "workable" | "smartrecruiters";
+export type Ats = "greenhouse" | "lever" | "ashby" | "workable" | "smartrecruiters" | "workday";
 /** Probed by guessing the company's name. Workable and SmartRecruiters are only used once a careers page names them. */
 export const ATS_LIST: readonly Ats[] = ["greenhouse", "lever", "ashby"];
-export const ATS_ALL: readonly Ats[] = ["greenhouse", "lever", "ashby", "workable", "smartrecruiters"];
+export const ATS_ALL: readonly Ats[] = ["greenhouse", "lever", "ashby", "workable", "smartrecruiters", "workday"];
+
+// ---------------------------------------------------------------- Workday
+// A Workday careers site loads its jobs from its own public JSON endpoint (no login). GRU reads that, server-side only
+// (Workday does not allow browser requests). The slug is "host/site", e.g. "westpacnz.wd105.myworkdayjobs.com/Westpac_Careers".
+export function workdayParts(slug: string): { host: string; tenant: string; site: string } | null {
+  const m = /^([a-z0-9-]+)\.(wd\d+)\.myworkday(?:jobs|site)\.com\/([^/?#]+)$/i.exec(slug);
+  return m ? { host: slug.split("/")[0] as string, tenant: (m[1] as string).toLowerCase(), site: m[3] as string } : null;
+}
+export function workdayListUrl(slug: string): string | null {
+  const p = workdayParts(slug);
+  return p ? `https://${p.host}/wday/cxs/${p.tenant}/${p.site}/jobs` : null;
+}
+export function workdayJobUrl(slug: string, externalPath: string): string | null {
+  const p = workdayParts(slug);
+  return p ? `https://${p.host}/wday/cxs/${p.tenant}/${p.site}${externalPath}` : null;
+}
+/** Global employers list thousands of roles: search them for "New Zealand"; NZ employers are read in full (newest first). */
+export const WORKDAY_GLOBAL = 100;
+export const workdayBody = (global: boolean): string => JSON.stringify({ appliedFacets: {}, limit: 20, offset: 0, searchText: global ? "New Zealand" : "" });
+
+/** "Posted Today" / "Posted Yesterday" / "Posted 3 Days Ago" / "Posted 30+ Days Ago" -> an approximate time. */
+export function workdayPosted(text: string, now: number): number | null {
+  const t = text.toLowerCase();
+  if (t.includes("today")) return now;
+  if (t.includes("yesterday")) return now - 86400;
+  const m = /(\d+)\+?\s*days? ago/.exec(t);
+  return m ? now - Number(m[1]) * 86400 - (t.includes("+") ? 86400 : 0) : null;
+}
+
+export function parseWorkday(data: unknown, slug: string, now: number): Posting[] {
+  const p = workdayParts(slug);
+  if (!p) return [];
+  const rows = ((data as { jobPostings?: unknown[] })?.jobPostings ?? []) as Record<string, unknown>[];
+  return rows.map((j) => {
+    const path = str(j.externalPath);
+    const loc = str(j.locationsText);
+    // "2 Locations" or nothing: the employer is NZ-based (or was searched for NZ), so the role is in New Zealand.
+    // No location or "2 Locations": an NZ employer's role, or one a global employer listed for a "New Zealand" search.
+    const location = !loc || /^\d+ locations?$/i.test(loc) ? "New Zealand" : loc;
+    return { id: path, title: str(j.title).trim(), location, url: `https://${p.host}/${p.site}${path}`, posted_at: workdayPosted(str(j.postedOn), now), description: null, employment_type: null };
+  }).filter((x) => x.id && x.title);
+}
 
 /** Feeds bigger than this are not downloaded by the Worker (free plan: 10 ms CPU). The app sweeps them in the browser. */
 export const WORKER_MAX_FEED_BYTES = 900_000;
@@ -28,12 +70,16 @@ export function detectFromUrl(url: string): { ats: Ats; slug: string } | null {
   const host = u.hostname.toLowerCase();
   const first = u.pathname.split("/").filter(Boolean)[0] ?? "";
   const slug = decodeURIComponent(first).toLowerCase();
-  if (!/^[a-z0-9][a-z0-9._-]{0,80}$/.test(slug)) {
+  if (!/myworkday(?:jobs|site)\.com$/.test(host) && !/^[a-z0-9][a-z0-9._-]{0,80}$/.test(slug)) {
     const gh = u.searchParams.get("for");
     return host.endsWith("greenhouse.io") && gh ? { ats: "greenhouse", slug: gh.toLowerCase() } : null;
   }
   if (host === "jobs.lever.co" || host === "api.lever.co") return { ats: "lever", slug: host === "api.lever.co" ? (u.pathname.split("/")[3] ?? slug) : slug };
   if (host === "jobs.ashbyhq.com") return { ats: "ashby", slug };
+  if (/^[a-z0-9-]+\.wd\d+\.myworkday(?:jobs|site)\.com$/.test(host)) {
+    const site = u.pathname.split("/").filter(Boolean).find((seg) => !/^[a-z]{2}-[A-Z]{2}$/.test(seg) && seg !== "wday");
+    return site ? { ats: "workday", slug: `${host}/${site}` } : null;
+  }
   if (host === "apply.workable.com" && slug !== "j" && slug !== "api") return { ats: "workable", slug };
   if ((host === "careers.smartrecruiters.com" || host === "jobs.smartrecruiters.com") && slug) return { ats: "smartrecruiters", slug: decodeURIComponent(u.pathname.split("/").filter(Boolean)[0] ?? "") };
   if (host.endsWith("greenhouse.io")) {

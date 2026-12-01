@@ -115,9 +115,41 @@ describe("name repair and careers pages", () => {
     await env.DB.prepare("INSERT INTO net_companies (name, name_norm, feed_status, created_at, updated_at) VALUES ('Southern Bank', 'southern bank', 'discover', 1, 1)").run();
     const html = (b: string) => new Response(b, { status: 200, headers: { "Content-Type": "text/html" } });
     await sweep(server({
-      "https://www.southernbank.co.nz/careers": () => html('<a href="https://southernbank.wd3.myworkdayjobs.com/External">Open roles</a>'),
+      "https://www.southernbank.co.nz/careers": () => html('<a href="https://secure.dc4.pageuppeople.com/apply/123/gateway/default.aspx">Open roles</a>'),
       "https://www.southernbank.co.nz": () => html('<title>Southern Bank</title><a href="/careers">Careers</a>'),
     }, []));
-    expect(await env.DB.prepare("SELECT feed_status, ats, website, careers_url FROM net_companies").first()).toEqual({ feed_status: "elsewhere", ats: "Workday", website: "https://www.southernbank.co.nz", careers_url: "https://www.southernbank.co.nz/careers" });
+    expect(await env.DB.prepare("SELECT feed_status, ats, website, careers_url FROM net_companies").first()).toEqual({ feed_status: "elsewhere", ats: "PageUp", website: "https://www.southernbank.co.nz", careers_url: "https://www.southernbank.co.nz/careers" });
+  });
+});
+
+describe("Workday", () => {
+  it("reads an NZ employer's newest roles with their text, and searches a global employer for New Zealand roles", async () => {
+    await env.DB.prepare("INSERT INTO kv (k, v) VALUES ('repair:names:v1', '1')").run();
+    await env.DB.prepare("INSERT INTO net_companies (name, name_norm, ats, ats_slug, feed_status, created_at, updated_at) VALUES ('BNZ', 'bnz', 'workday', 'nab.wd3.myworkdayjobs.com/bnz_careers', 'found', 1, 1)").run();
+    const bodies: string[] = [];
+    const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const u = String(input);
+      if (u.endsWith("/bnz_careers/jobs")) { bodies.push(String(init?.body)); return json({ total: 14, jobPostings: [
+        { title: "Graduate Data Engineer", externalPath: "/job/Auckland/Graduate-Data-Engineer_JR1", locationsText: "Auckland, Auckland, New Zealand", postedOn: "Posted Today" },
+        { title: "Senior Banker", externalPath: "/job/Auckland/Senior-Banker_JR2", locationsText: "Auckland, Auckland, New Zealand", postedOn: "Posted Today" },
+      ] }); }
+      if (u.includes("/wday/cxs/nab/bnz_careers/job/")) return json({ jobPostingInfo: { jobDescription: "<p>SQL and Python pipelines</p>" } });
+      return new Response("no", { status: 404 });
+    }) as unknown as typeof fetch;
+    await sweep(fetchFn);
+    expect(JSON.parse(bodies[0] ?? "{}").searchText).toBe("");
+    const row = await env.DB.prepare("SELECT id, title, source, description_enc FROM jobs").first<{ id: number; title: string; source: string; description_enc: string }>();
+    expect(row).toMatchObject({ title: "Graduate Data Engineer", source: "workday" });
+    expect(await decText(testEnv({}), "jobs", "description_enc", row!.id, row!.description_enc)).toBe("SQL and Python pipelines");
+
+    await env.DB.prepare("INSERT INTO net_companies (name, name_norm, ats, ats_slug, feed_status, created_at, updated_at) VALUES ('Globex', 'globex', 'workday', 'globex.wd1.myworkdayjobs.com/Careers', 'found', 1, 1)").run();
+    const seen: string[] = [];
+    const g = (async (input: RequestInfo | URL, init?: RequestInit) => { seen.push(JSON.parse(String(init?.body ?? "{}")).searchText ?? "-"); return json({ total: 2000, jobPostings: [{ title: "Graduate Analyst", externalPath: "/job/x/Graduate-Analyst_1", locationsText: "Sydney, Australia", postedOn: "Posted Today" }] }); }) as unknown as typeof fetch;
+    await env.DB.prepare("UPDATE net_companies SET feed_swept_at = ? WHERE name = 'BNZ'").bind(now).run();
+    await sweep(g); // first look: a global site, nothing stored
+    expect((await env.DB.prepare("SELECT COUNT(*) n FROM jobs WHERE source = 'workday' AND company = 'Globex'").first<{ n: number }>())?.n).toBe(0);
+    await sweep(g); // then it searches for New Zealand roles; a Sydney role is still left out
+    expect(seen).toEqual(["", "New Zealand"]);
+    expect((await env.DB.prepare("SELECT COUNT(*) n FROM jobs WHERE company = 'Globex'").first<{ n: number }>())?.n).toBe(0);
   });
 });
