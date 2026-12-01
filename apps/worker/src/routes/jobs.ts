@@ -236,7 +236,8 @@ jobRoutes.get("/", async (c) => {
   const params: (string | number)[] = [];
   // Other jobs shows only good matches (Ani, 2026-12-01): at or above the shortlist score (65 by default).
   const minScore = (await getSettings(db)).shortlist_threshold;
-  if (status === "open") { where.push("j.status IN ('new','shortlisted','saved') AND j.dedupe_status IN ('none','not_same') AND COALESCE(m.verdict, '') != 'skip' AND m.score >= ?"); params.push(minScore); }
+  // Without a resume nothing has a score yet, so nothing is hidden.
+  if (status === "open") { where.push(`j.status IN ('new','shortlisted','saved') AND j.dedupe_status IN ('none','not_same') AND COALESCE(m.verdict, '') != 'skip'${resume ? " AND m.score >= ?" : ""}`); if (resume) params.push(minScore); }
   else if (status === "skipped") where.push("j.status IN ('new','shortlisted','saved') AND m.verdict = 'skip'");
   else if (status !== "all" && status !== "skipped") { where.push("j.status = ?"); params.push(status); }
   if (band) { where.push("m.band = ?"); params.push(band); }
