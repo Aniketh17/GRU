@@ -3,6 +3,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../app.ts";
+import type { Db } from "../db/client.ts";
 import { normalizeName } from "../domain/normalize.ts";
 import { nowSec } from "../env.ts";
 import { safeJson } from "../http/hygiene.ts";
@@ -54,18 +55,19 @@ const Classify = z.object({
   create: z.object({ company: z.string().trim().min(1).max(160), role: z.string().trim().max(200).optional() }).optional(),
 });
 
-inboxRoutes.post("/classify", async (c) => {
-  const b = Classify.safeParse(await safeJson(c.req));
-  if (!b.success) return c.json({ error: "bad_request" }, 400);
-  const { account_id, gmail_id, create } = b.data;
-  const db = c.get("db");
+export type MailChoice = (typeof CLASSES)[number];
+export interface ClassifyInput { account_id: number; gmail_id: string; class: MailChoice; app_id?: number | undefined; create?: { company: string; role?: string | undefined } | undefined }
+
+/** Ani says what an email is: link it, create or update the application, and forget the subject and sender. */
+export async function classifyMail(db: Db, v: ClassifyInput): Promise<{ ok: true; app_id: number | null } | { error: string; status: 404 }> {
+  const { account_id, gmail_id, create } = v;
   const row = await db.first<{ internal_date: number }>("SELECT internal_date FROM emails_seen WHERE account_id = ? AND gmail_id = ?", account_id, gmail_id);
-  if (!row) return c.json({ error: "not_found" }, 404);
+  if (!row) return { error: "not_found", status: 404 };
   const now = nowSec();
   const at = row.internal_date || now;
-  const status = STATUS_FOR[b.data.class];
-  let appId = b.data.app_id ?? null;
-  if (appId && !(await db.first("SELECT id FROM applications WHERE id = ?", appId))) return c.json({ error: "application_not_found" }, 404);
+  const status = STATUS_FOR[v.class];
+  let appId = v.app_id ?? null;
+  if (appId && !(await db.first("SELECT id FROM applications WHERE id = ?", appId))) return { error: "application_not_found", status: 404 };
   const stmts = [];
   if (!appId && create) {
     const ins = await db.first<{ id: number }>(
@@ -85,11 +87,21 @@ inboxRoutes.post("/classify", async (c) => {
   }
   stmts.push(db.stmt(
     "UPDATE emails_seen SET user_class = ?, class = ?, app_id = ?, disposition = ?, subject_enc = NULL, from_enc = NULL WHERE account_id = ? AND gmail_id = ?",
-    b.data.class, MAIL_CLASS[b.data.class], appId, appId ? "linked" : "ignored", account_id, gmail_id));
+    v.class, MAIL_CLASS[v.class], appId, appId ? "linked" : "ignored", account_id, gmail_id));
   await db.batch(stmts);
-  log("inbox_classified", { class: b.data.class, linked: Boolean(appId) });
-  return c.json({ ok: true, app_id: appId });
+  log("mail_classified", { class: v.class, linked: Boolean(appId) });
+  return { ok: true, app_id: appId };
+}
+
+inboxRoutes.post("/classify", async (c) => {
+  const b = Classify.safeParse(await safeJson(c.req));
+  if (!b.success) return c.json({ error: "bad_request" }, 400);
+  const r = await classifyMail(c.get("db"), b.data);
+  return "ok" in r ? c.json(r) : c.json({ error: r.error }, r.status);
 });
+
+/** The applications to choose from when classifying an email by hand. */
+inboxRoutes.get("/apps", async (c) => c.json({ items: await c.get("db").all("SELECT id, company, role, status FROM applications ORDER BY COALESCE(last_event_at, applied_at) DESC LIMIT 80"), classes: CLASSES }));
 
 const Ignore = z.object({ account_id: z.number().int().positive(), gmail_id: z.string().regex(/^[A-Za-z0-9_-]{6,64}$/), block_sender: z.boolean().optional() });
 

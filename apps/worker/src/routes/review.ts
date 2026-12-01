@@ -10,6 +10,7 @@ import { STATUSES, type Status } from "../domain/applications.ts";
 import { nowSec } from "../env.ts";
 import { safeJson } from "../http/hygiene.ts";
 import { log } from "../log/index.ts";
+import { classifyMail, type MailChoice } from "./inbox.ts";
 
 export const reviewRoutes = new Hono<AppEnv>();
 
@@ -158,4 +159,34 @@ reviewRoutes.post("/:id/resolve", async (c) => {
 
   log("review_resolved", { id, action });
   return c.json({ ok: true });
+});
+
+const ClassifyBody = z.object({
+  class: z.enum(["rejection", "offer", "interview", "assessment", "application_received", "update", "recruiter", "alert", "not_job"]),
+  app_id: z.number().int().positive().optional(),
+  create: z.object({ company: z.string().trim().min(1).max(160), role: z.string().trim().max(200).optional() }).optional(),
+});
+
+/** Ani read the email and picked what it is from a list: apply it and close the review item. "not_job" forgets the email. */
+reviewRoutes.post("/:id/classify", async (c) => {
+  const id = Number(c.req.param("id"));
+  const b = ClassifyBody.safeParse(await safeJson(c.req));
+  if (!b.success || !Number.isInteger(id)) return c.json({ error: "bad_request" }, 400);
+  const db = c.get("db");
+  const item = await db.first<{ account_id: number | null; gmail_id: string | null; resolved_at: number | null }>("SELECT account_id, gmail_id, resolved_at FROM review_queue WHERE id = ?", id);
+  if (!item) return c.json({ error: "not_found" }, 404);
+  if (item.resolved_at !== null) return c.json({ error: "already_resolved" }, 409);
+  let appId: number | null = null;
+  if (item.account_id && item.gmail_id) {
+    if (b.data.class === "not_job") {
+      await db.run("UPDATE emails_seen SET ignored = 1, user_class = 'not_job', disposition = 'ignored', app_id = NULL, subject_enc = NULL, from_enc = NULL WHERE account_id = ? AND gmail_id = ?", item.account_id, item.gmail_id);
+    } else {
+      const r = await classifyMail(db, { account_id: item.account_id, gmail_id: item.gmail_id, class: b.data.class as MailChoice, app_id: b.data.app_id, create: b.data.create });
+      if (!("ok" in r)) return c.json({ error: r.error }, r.status);
+      appId = r.app_id;
+    }
+  }
+  await db.run("UPDATE review_queue SET resolved_at = ?, resolution = ?, context_enc = NULL WHERE id = ?", nowSec(), `classified:${b.data.class}`, id);
+  log("review_classified", { class: b.data.class });
+  return c.json({ ok: true, app_id: appId });
 });

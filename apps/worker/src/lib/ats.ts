@@ -96,7 +96,7 @@ export function parseFeed(ats: Ats, data: unknown): Posting[] {
 // ------------------------------------------------------------------ what counts as a fit for Ani's search
 export interface SearchRules { titles: string[]; exclude: string[]; locations: string[]; fresh_days: number }
 export const DEFAULT_RULES: SearchRules = {
-  titles: ["engineer", "developer", "software", "data", "analyst", "machine learning", "ml", "ai", "scientist", "devops", "platform", "backend", "frontend", "full stack", "cloud", "graduate", "intern", "junior", "automation", "qa", "test"],
+  titles: ["engineer", "developer", "software", "data", "analyst", "machine learning", "ml", "ai", "scientist", "devops", "platform", "backend", "frontend", "full stack", "cloud", "graduate", "intern", "junior", "automation", "qa", "test", "product manager", "product analyst", "apm"],
   exclude: ["senior", "sr", "lead", "principal", "staff", "manager", "director", "head of", "vp", "architect", "chief"],
   locations: ["new zealand", "nz", "auckland", "wellington", "christchurch", "hamilton", "dunedin", "tauranga", "palmerston north", "nelson", "queenstown", "napier", "apac", "asia pacific", "anz", "oceania", "worldwide", "anywhere"],
   fresh_days: 7,
@@ -112,9 +112,14 @@ export function locationFits(location: string, rules: SearchRules = DEFAULT_RULE
   return /\bremote\b/i.test(l) && !NOT_NZ_REMOTE.test(l.replace(/\bremote\b/gi, ""));
 }
 
+/** Junior product roles: "Associate / Junior / Graduate Product Manager" and "APM" are entry level despite the word "manager". */
+export const JUNIOR_PM = /\b(?:associate|junior|jr|graduate|grad|entry[- ]level|intern|trainee)\b[^|,]*\bproduct manager\b|\bproduct manager\b[^|,]*\b(?:intern|graduate|junior|associate)\b|\bapm\b/i;
+
 export function titleFits(title: string, rules: SearchRules = DEFAULT_RULES): boolean {
   const t = title.toLowerCase();
-  if (rules.exclude.some((x) => word(x).test(t))) return false;
+  const pm = JUNIOR_PM.test(t);
+  if (rules.exclude.some((x) => word(x).test(t) && !(pm && x === "manager"))) return false;
+  if (!pm && /\bproduct manager\b/.test(t)) return false; // a plain or senior Product Manager is not an entry-level role
   return rules.titles.length === 0 || rules.titles.some((x) => word(x).test(t));
 }
 

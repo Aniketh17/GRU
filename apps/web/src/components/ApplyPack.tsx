@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { api } from "../lib/api.ts";
 import { analyse } from "../lib/tailor.ts";
+import { lookupProof, proofIdea, type ProofInfo } from "../lib/proof.ts";
 import { useToast } from "./Toast.tsx";
 import { Banner, Button, Card, SkeletonRows, TextArea } from "./ui.tsx";
 
@@ -65,6 +66,8 @@ export function ApplyPack({ id }: { id: number }) {
         )}
       </Card>
 
+      {t.data && <ProofCard id={id} title={t.data.title} company={t.data.company} onCopy={copy} />}
+
       <Card className="flex flex-col gap-2 p-4">
         <h2 className="m-0 text-[14px] font-semibold">Referral</h2>
         {(ins.data?.network.length ?? 0) === 0 ? (
@@ -105,5 +108,58 @@ function ReferralDrafts({ personId, name, jobId, onCopy }: { personId: number; n
         </>
       )}
     </div>
+  );
+}
+
+/** Proof of work: a small piece of real work for this company says more than a CV line. Paste its link into the application. */
+function ProofCard({ id, title, company, onCopy }: { id: number; title: string; company: string | null; onCopy: (t: string, w: string) => void }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const job = useQuery({ queryKey: ["job", id], queryFn: () => api.job(id) });
+  const [org, setOrg] = useState("");
+  const [info, setInfo] = useState<ProofInfo | null>(null);
+  const [link, setLink] = useState<string | null>(null);
+  const look = useMutation({ mutationFn: (override?: string) => lookupProof(company ?? title, override), onSuccess: setInfo, onError: () => toast({ text: "GitHub didn’t answer (it limits lookups per hour). Try again later." }) });
+  const save = useMutation({ mutationFn: (url: string) => api.setProof(id, url), onSuccess: () => { qc.invalidateQueries({ queryKey: ["job", id] }); toast({ text: "Saved" }); }, onError: () => toast({ text: "That needs to be a full https:// link" }) });
+  const current = link ?? job.data?.proof_url ?? "";
+  return (
+    <Card className="flex flex-col gap-2 p-4">
+      <h2 className="m-0 text-[14px] font-semibold">Proof of work</h2>
+      <p className="m-0 text-[12.5px] text-muted">Stand out by showing one small piece of real work for {company ?? "them"}, and paste its link into the application.</p>
+      <p className="m-0 rounded-lg bg-sunken p-3 text-[13px] text-ink-2"><strong>Idea:</strong> {proofIdea(title, company)}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" disabled={look.isPending} onClick={() => look.mutate(undefined)}>{look.isPending ? "Looking…" : "Find beginner issues in their GitHub"}</Button>
+      </div>
+      {info && (
+        info.org ? (
+          <div className="flex flex-col gap-1.5 text-[13px]">
+            <span className="text-muted">GitHub: <a href={`https://github.com/${info.org}`} target="_blank" rel="noopener noreferrer" className="text-accent-text underline">{info.org} ↗</a></span>
+            {info.issues.length ? (
+              <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+                {info.issues.map((i) => <li key={i.url}><a href={i.url} target="_blank" rel="noopener noreferrer" className="text-accent-text underline">{i.title}</a> <span className="text-[12px] text-muted">({i.repo}{i.comments ? `, ${i.comments} comments` : ""})</span></li>)}
+              </ul>
+            ) : <span className="text-muted">No open “good first issue” or “help wanted” issues right now.{info.repos.length ? " Their active projects:" : ""}</span>}
+            {!info.issues.length && info.repos.length > 0 && (
+              <ul className="m-0 pl-5 text-[12.5px] text-ink-2">{info.repos.map((r) => <li key={r.url}><a href={r.url} target="_blank" rel="noopener noreferrer" className="text-accent-text underline">{r.name}</a>{r.description ? `: ${r.description}` : ""}</li>)}</ul>
+            )}
+          </div>
+        ) : (
+          <div className="flex flex-col gap-1.5 text-[13px]">
+            <span className="text-muted">No public GitHub organisation found for {company ?? "this company"}. If you know its GitHub name, enter it:</span>
+            <span className="flex flex-wrap gap-2">
+              <input aria-label="GitHub organisation" placeholder="github name" value={org} onChange={(e) => setOrg(e.target.value)} className="h-9 rounded-[10px] border border-line bg-surface px-2 text-[13px]" />
+              <Button size="sm" disabled={!org.trim() || look.isPending} onClick={() => look.mutate(org.trim())}>Look up</Button>
+            </span>
+          </div>
+        )
+      )}
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex min-w-0 flex-1 flex-col gap-1 text-[12.5px] font-medium">Link to your work (pull request, doc, demo)
+          <input type="url" placeholder="https://" value={current} onChange={(e) => setLink(e.target.value)} className="h-9 rounded-[10px] border border-line bg-surface px-2 text-[13px] font-normal" />
+        </label>
+        <Button size="sm" disabled={save.isPending || current === (job.data?.proof_url ?? "")} onClick={() => save.mutate(current.trim())}>Save</Button>
+        {job.data?.proof_url && <Button size="sm" onClick={() => onCopy(job.data?.proof_url ?? "", "Link")}>Copy</Button>}
+      </div>
+    </Card>
   );
 }

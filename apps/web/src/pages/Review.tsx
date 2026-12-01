@@ -4,6 +4,7 @@ import { MailViewer } from "../components/MailViewer.tsx";
 import { useToast } from "../components/Toast.tsx";
 import { Button, Card, EmptyState, PageHeader, Pill } from "../components/ui.tsx";
 import { api, type ReviewItem, type Status } from "../lib/api.ts";
+import { ClassifyRow, type ClassifyChoice } from "../components/ClassifyRow.tsx";
 import { formatDateTime } from "../lib/format.ts";
 
 export function ReviewPage() {
@@ -11,6 +12,14 @@ export function ReviewPage() {
   const toast = useToast();
   const { data, isLoading } = useQuery({ queryKey: ["review"], queryFn: api.listReview });
 
+  const classify = useMutation({
+    mutationFn: (v: { id: number; choice: ClassifyChoice }) => api.reviewClassify(v.id, v.choice),
+    onSuccess: () => {
+      for (const k of ["review", "applications", "summary", "brief", "inboxApps"]) qc.invalidateQueries({ queryKey: [k] });
+      toast({ text: "Saved" });
+    },
+    onError: () => toast({ text: "Couldn’t save that" }),
+  });
   const resolve = useMutation({
     mutationFn: (vars: { id: number; action: "confirm" | "dismiss"; appId?: number; status?: Status }) => {
       const payload: { action: "confirm" | "dismiss"; appId?: number; status?: Status } = { action: vars.action };
@@ -60,7 +69,8 @@ export function ReviewPage() {
                 resolve.mutate(vars);
               }}
               onDismiss={() => resolve.mutate({ id: item.id, action: "dismiss" })}
-              disabled={resolve.isPending}
+              onClassify={(choice) => classify.mutate({ id: item.id, choice })}
+              disabled={resolve.isPending || classify.isPending}
             />
           ))}
         </div>
@@ -73,11 +83,13 @@ function ReviewCard({
   item,
   onConfirm,
   onDismiss,
+  onClassify,
   disabled,
 }: {
   item: ReviewItem;
   onConfirm: (status?: Status) => void;
   onDismiss: () => void;
+  onClassify: (c: ClassifyChoice) => void;
   disabled: boolean;
 }) {
   const [viewing, setViewing] = useState(false);
@@ -134,6 +146,10 @@ function ReviewCard({
             </Button>
           )}
         </div>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[12.5px] text-muted">Not right? Read the email, then choose what it is:</span>
+        <ClassifyRow defaultAppId={item.appId ?? null} busy={disabled} onSave={onClassify} />
       </div>
       {viewing && item.gmailId && item.accountId && <MailViewer accountId={item.accountId} gmailId={item.gmailId} onClose={() => setViewing(false)} />}
     </Card>

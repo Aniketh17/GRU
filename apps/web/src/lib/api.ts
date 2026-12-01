@@ -184,6 +184,7 @@ export interface Job {
 }
 export interface JobDetail extends Job {
   description: string | null;
+  proof_url: string | null;
   match: { components: Record<string, number>; evidence: { matched: { skill: string; evidence: string }[]; explanation: string; provisional: boolean } | null; gaps: string[]; verdict: { must: { text: string; status: "meets" | "partly" | "missing" | "check"; proof: string | null }[]; flags: string[] } | null } | null;
 }
 export interface JobInsights {
@@ -333,6 +334,9 @@ export const api = {
   saveLatex: (id: number, latex: string) => request<{ ok: true }>(`/api/resume-profiles/${id}/latex`, "PUT", { latex }),
   sayLink: () => request<{ url: string }>("/api/say/link"),
   sayLinkReset: () => request<{ url: string }>("/api/say/link/reset", "POST", {}),
+  inboxApps: () => request<{ items: { id: number; company: string; role: string | null; status: string }[] }>("/api/inbox/apps"),
+  reviewClassify: (id: number, d: { class: string; app_id?: number; create?: { company: string; role?: string } }) => request<{ ok: true; app_id: number | null }>(`/api/review/${id}/classify`, "POST", d),
+  setProof: (id: number, url: string) => request<{ ok: true }>(`/api/jobs/${id}/proof`, "PUT", { url }),
   aiAllowance: () => request<Allowance>("/api/ai/allowance"),
   feedsBig: () => request<{ items: { id: number; name: string; ats: "greenhouse" | "lever" | "ashby"; ats_slug: string }[]; rules: SearchRules }>("/api/feeds/big"),
   feedsReport: (d: { company_id: number; postings: unknown[]; present: string[]; total: number }) => request<{ added: number }>("/api/feeds/report", "POST", d),

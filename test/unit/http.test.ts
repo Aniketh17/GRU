@@ -18,7 +18,7 @@ describe("security headers", () => {
   });
 
   it("matches the spec's CSP exactly", () => {
-    assert.equal(BASE_CSP, "default-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    assert.equal(BASE_CSP, "default-src 'self'; img-src 'self' data:; connect-src 'self' https://boards-api.greenhouse.io https://api.lever.co https://api.ashbyhq.com https://api.github.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   });
 
   it("only the login page gets 'wasm-unsafe-eval' (D-021)", () => {

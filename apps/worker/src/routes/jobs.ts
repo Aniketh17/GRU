@@ -234,7 +234,9 @@ jobRoutes.get("/", async (c) => {
   await refreshDedupe(db);
   const where: string[] = [];
   const params: (string | number)[] = [];
-  if (status === "open") where.push("j.status IN ('new','shortlisted','saved') AND j.dedupe_status IN ('none','not_same') AND COALESCE(m.verdict, '') != 'skip'");
+  // Other jobs shows only good matches (Ani, 2026-12-01): at or above the shortlist score (65 by default).
+  const minScore = (await getSettings(db)).shortlist_threshold;
+  if (status === "open") { where.push("j.status IN ('new','shortlisted','saved') AND j.dedupe_status IN ('none','not_same') AND COALESCE(m.verdict, '') != 'skip' AND m.score >= ?"); params.push(minScore); }
   else if (status === "skipped") where.push("j.status IN ('new','shortlisted','saved') AND m.verdict = 'skip'");
   else if (status !== "all" && status !== "skipped") { where.push("j.status = ?"); params.push(status); }
   if (band) { where.push("m.band = ?"); params.push(band); }
@@ -312,6 +314,7 @@ jobRoutes.get("/:id", async (c) => {
   return c.json({
     ...present(r),
     description: await decText(c.env, "jobs", "description_enc", id, r.description_enc),
+    proof_url: (await db.first<{ proof_url: string | null }>("SELECT proof_url FROM jobs WHERE id = ?", id))?.proof_url ?? null,
     match: m
       ? {
           components: { skills: m.skills_score, role: m.role_score, experience: m.experience_score, education: m.education_score, location: m.location_score, work_type: m.work_type_score, domain: m.domain_score },
@@ -336,6 +339,15 @@ jobRoutes.put("/:id/description", async (c) => {
   const resume = await activeResume(c.env, db);
   if (resume) await scoreAndSave(c.env, db, resume, { ...j, description_enc: enc }, nowSec());
   return c.json({ ok: true });
+});
+
+// The link to a small piece of real work done for this job (pull request, one-page plan), to paste into the application.
+jobRoutes.put("/:id/proof", async (c) => {
+  const id = Number(c.req.param("id"));
+  const b = z.object({ url: z.union([z.string().trim().url().max(500), z.literal("")]) }).safeParse(await safeJson(c.req));
+  if (!b.success || !Number.isInteger(id)) return c.json({ error: "bad_request" }, 400);
+  const r = await c.get("db").run("UPDATE jobs SET proof_url = ? WHERE id = ?", b.data.url || null, id);
+  return r.meta.changes === 1 ? c.json({ ok: true }) : c.json({ error: "not_found" }, 404);
 });
 
 const ProfileBody = z.object({

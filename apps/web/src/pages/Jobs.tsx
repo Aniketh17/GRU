@@ -60,7 +60,7 @@ export function JobsPanel({ mode }: { mode: "apply" | "other" }) {
         title={mode === "apply" ? "Apply today" : "Other jobs"}
         subtitle={mode === "apply"
           ? `${items.length} good match${items.length === 1 ? "" : "es"} ready to apply (score ${(q.data as { threshold?: number } | undefined)?.threshold ?? 65}+, with a link), best first. A score is a decision aid; you always apply yourself.`
-          : "Everything else GRU has found. Filter by status and match."}
+          : `Other good matches GRU has found (score ${(q.data as { threshold?: number } | undefined)?.threshold ?? 65}+). Lower matches are hidden.`}
         actions={<Button variant="primary" size="sm" className="rounded-full" onClick={() => setAdding(true)}><PlusIcon size={14} />Add vacancy</Button>}
       />
       {!hasResume && (
@@ -74,7 +74,7 @@ export function JobsPanel({ mode }: { mode: "apply" | "other" }) {
             <option value="open">All open</option><option value="skipped">Skipped by GRU</option><option value="dismissed">Dismissed</option><option value="applied">Applied</option>
           </Select></div>
           <div className="w-40"><Select label="Match" value={band} onChange={(e) => setBand(e.target.value)}>
-            <option value="">Any</option><option value="strong">Strong 80+</option><option value="good">Good 65+</option><option value="possible">Possible 50+</option><option value="low">Low</option>
+            <option value="">Good and strong</option><option value="strong">Strong 80+</option><option value="good">Good 65+</option>
           </Select></div>
         </div>
       )}
