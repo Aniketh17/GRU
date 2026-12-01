@@ -9,7 +9,7 @@ import { call, clearAuthState, login, testEnv } from "./helpers.ts";
 let cookie = "";
 beforeEach(async () => { cookie = await login(); });
 afterEach(async () => {
-  await env.DB.batch(["job_matches", "jobs", "net_companies", "applications"].map((t) => env.DB.prepare(`DELETE FROM ${t}`)).concat([env.DB.prepare("DELETE FROM kv WHERE k IN ('search_rules','net_autoimport')")]));
+  await env.DB.batch(["job_matches", "jobs", "net_companies", "applications"].map((t) => env.DB.prepare(`DELETE FROM ${t}`)).concat([env.DB.prepare("DELETE FROM kv WHERE k IN ('search_rules','net_autoimport','repair:names:v1')")]));
   await clearAuthState();
 });
 
@@ -95,5 +95,29 @@ describe("fresh-job sweep", () => {
     await env.DB.prepare("INSERT INTO applications (company, company_norm, role, source, status, applied_at, created_at, updated_at) VALUES ('Tracksuit', 'tracksuit', 'Analyst', 'seek', 'applied', 1, 1, 1)").run();
     await sweep(server({}, []));
     expect((await env.DB.prepare("SELECT name, source FROM net_companies").first())).toEqual({ name: "Tracksuit", source: "application" });
+  });
+});
+
+describe("name repair and careers pages", () => {
+  it("cleans LinkedIn-polluted names once, so 'already applied' matching works", async () => {
+    await env.DB.prepare("INSERT INTO applications (company, company_norm, role, source, status, applied_at, created_at, updated_at) VALUES ('Deloitte New Zealand', 'deloitte new zealand', 'AI Engineer', 'email', 'applied', 1, 1, 1)").run();
+    await env.DB.prepare("INSERT INTO jobs (source, title, company, company_norm, status, first_seen_at, last_seen_at, created_at, updated_at) VALUES ('linkedin', 'AI Engineer', 'Deloitte &middot; Auckland (On-site)', 'deloitte and middot auckland on site', 'new', 1, 1, 1, 1)").run();
+    await env.DB.prepare("INSERT INTO net_companies (name, name_norm, feed_status, source, created_at, updated_at) VALUES ('ZURU &middot; Auckland (On-site)', 'zuru and middot auckland on site', 'discover', 'seen_hiring', 1, 1)").run();
+    await sweep(server({}, []));
+    expect(await env.DB.prepare("SELECT company, company_norm, location FROM jobs").first()).toEqual({ company: "Deloitte", company_norm: "deloitte", location: "Auckland (On-site)" });
+    expect((await env.DB.prepare("SELECT name, name_norm FROM net_companies WHERE source = 'seen_hiring'").first())).toEqual({ name: "ZURU", name_norm: "zuru" });
+    const q = (await (await call("/api/jobs/queue", { cookie })).json()) as { likely_applied: { title: string }[] };
+    expect(q.likely_applied.map((j) => j.title)).toEqual(["AI Engineer"]);
+  });
+
+  it("visits a company's careers page and records where it hires", async () => {
+    await env.DB.prepare("INSERT INTO kv (k, v) VALUES ('repair:names:v1', '1')").run();
+    await env.DB.prepare("INSERT INTO net_companies (name, name_norm, feed_status, created_at, updated_at) VALUES ('Southern Bank', 'southern bank', 'discover', 1, 1)").run();
+    const html = (b: string) => new Response(b, { status: 200, headers: { "Content-Type": "text/html" } });
+    await sweep(server({
+      "https://www.southernbank.co.nz/careers": () => html('<a href="https://southernbank.wd3.myworkdayjobs.com/External">Open roles</a>'),
+      "https://www.southernbank.co.nz": () => html('<title>Southern Bank</title><a href="/careers">Careers</a>'),
+    }, []));
+    expect(await env.DB.prepare("SELECT feed_status, ats, website, careers_url FROM net_companies").first()).toEqual({ feed_status: "elsewhere", ats: "Workday", website: "https://www.southernbank.co.nz", careers_url: "https://www.southernbank.co.nz/careers" });
   });
 });

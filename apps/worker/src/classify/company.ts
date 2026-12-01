@@ -43,7 +43,9 @@ function fromDomain(domain: string): string | null {
   const platform = [...ATS_DOMAINS, ...BOARD_DOMAINS, ...ASSESSMENT_DOMAINS, ...SCHEDULING_DOMAINS, ...FREE_MAIL_DOMAINS];
   if (platform.some((d) => domainMatches(domain, d))) return null;
   const labels = domain.split(".").filter((l) => !/^(mail|email|e|jobs|careers|hr|notify|no-?reply|example|co|com|org|net|nz|au|govt|io|ac)$/i.test(l));
-  return labels[labels.length - 1] ?? null;
+  const label = labels[labels.length - 1];
+  if (!label) return null;
+  return label.length <= 5 ? label.toUpperCase() : label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 export function extractCompanies(sender: Sender, subject: string): CompanyGuess[] {

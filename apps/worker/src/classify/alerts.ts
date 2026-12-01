@@ -47,7 +47,8 @@ export function countJobLinks(html: string): number {
   return seen.size;
 }
 
-function splitCompanyLocation(line: string): { company: string; location: string | null } {
+function splitCompanyLocation(raw: string): { company: string; location: string | null } {
+  const line = decodeEntities(raw);
   const parts = line.split(/\s[·•|]\s/);
   if (parts.length >= 2) return { company: (parts[0] as string).trim(), location: parts.slice(1).join(", ").trim() || null };
   return { company: line.trim(), location: null };
@@ -58,12 +59,12 @@ export function extractVacancies(html: string, max = 15): Vacancy[] {
   for (const m of html.matchAll(ANCHOR)) {
     const b = matchBoard(decodeEntities(m[1] as string));
     if (!b) continue;
-    const text = htmlToText(m[2] as string).replace(/\s+/g, " ").trim();
+    const text = decodeEntities(htmlToText(m[2] as string)).replace(/\s+/g, " ").trim();
     const entry = byUrl.get(b.url) ?? { source: b.source, titles: [] };
     if (text.length >= 4 && text.length <= 120 && !GENERIC_TEXT.test(text)) entry.titles.push(text);
     byUrl.set(b.url, entry);
   }
-  const lines = htmlToText(html, { cells: true }).split("\n").map((l) => l.trim()).filter(Boolean);
+  const lines = htmlToText(html, { cells: true }).split("\n").map((l) => decodeEntities(l).trim()).filter(Boolean);
   const out: Vacancy[] = [];
   for (const [url, { source, titles }] of byUrl) {
     const title = titles.sort((a, b) => b.length - a.length)[0];

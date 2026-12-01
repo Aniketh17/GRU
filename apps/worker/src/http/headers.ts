@@ -1,7 +1,7 @@
 // Security headers on every response (spec section 7, D-021).
 // connect-src: GRU's own API, plus the public job feeds the app sweeps in the browser (too big for the Worker) and GitHub's public
 // API (proof-of-work lookups). Read-only GETs; nothing personal is sent to them.
-export const CONNECT_HOSTS = "https://boards-api.greenhouse.io https://api.lever.co https://api.ashbyhq.com https://api.github.com";
+export const CONNECT_HOSTS = "https://boards-api.greenhouse.io https://api.lever.co https://api.ashbyhq.com https://apply.workable.com https://api.smartrecruiters.com https://api.github.com";
 export const BASE_CSP =
   `default-src 'self'; img-src 'self' data:; connect-src 'self' ${CONNECT_HOSTS}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`;
 // The login page runs Argon2id in WebAssembly, which needs 'wasm-unsafe-eval' (DECISIONS A10).

@@ -45,11 +45,21 @@ const SOURCE_LABEL: Record<string, string> = { seek: "Seek", linkedin: "LinkedIn
 const fmt = (t: number | null): string => (t ? new Date(t * 1000).toLocaleDateString("en-NZ", { day: "numeric", month: "short", timeZone: "Pacific/Auckland" }) : "");
 
 /** The best match among the applications, or none. Needs the same company AND a similar role. */
+/** One title's words all appear in the other, with at most two extra words ("AI Engineer" in "AI Engineer Cloud Platforms"). */
+export function titleContains(a: string, b: string): boolean {
+  const A = new Set(titleTokens(a)), B = new Set(titleTokens(b));
+  const [small, big] = A.size <= B.size ? [A, B] : [B, A];
+  if (small.size < 2) return false;
+  for (const t of small) if (!big.has(t)) return false;
+  return big.size - small.size <= 2;
+}
+
 export function judge(job: { title: string; company_norm: string | null }, apps: AppLite[]): DedupeVerdict {
   let best: { app: AppLite; sim: number } | null = null;
+  const jobCo = job.company_norm ? normalizeName(job.company_norm) : null;
   for (const a of apps) {
-    if (!a.role || !sameCompany(job.company_norm, a.company_norm)) continue;
-    const sim = titleSimilarity(job.title, a.role);
+    if (!a.role || !sameCompany(jobCo, normalizeName(a.company_norm || a.company))) continue;
+    const sim = Math.max(titleSimilarity(job.title, a.role), titleContains(job.title, a.role) ? LIKELY_MIN : 0);
     if (sim >= LIKELY_MIN && (!best || sim > best.sim)) best = { app: a, sim };
   }
   if (!best) return { status: "none", app_id: null, reason: null };

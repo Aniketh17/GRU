@@ -1,8 +1,10 @@
 // Public job feeds (R7a, idea from the Fresh72 skill). Greenhouse, Lever and Ashby publish every company's open roles as JSON,
 // without login, for anyone to list. Pure functions only: the Worker and the browser share them.
 
-export type Ats = "greenhouse" | "lever" | "ashby";
+export type Ats = "greenhouse" | "lever" | "ashby" | "workable" | "smartrecruiters";
+/** Probed by guessing the company's name. Workable and SmartRecruiters are only used once a careers page names them. */
 export const ATS_LIST: readonly Ats[] = ["greenhouse", "lever", "ashby"];
+export const ATS_ALL: readonly Ats[] = ["greenhouse", "lever", "ashby", "workable", "smartrecruiters"];
 
 /** Feeds bigger than this are not downloaded by the Worker (free plan: 10 ms CPU). The app sweeps them in the browser. */
 export const WORKER_MAX_FEED_BYTES = 900_000;
@@ -12,6 +14,8 @@ export function feedUrl(ats: Ats, slug: string): string {
   const s = encodeURIComponent(slug);
   return ats === "greenhouse" ? `https://boards-api.greenhouse.io/v1/boards/${s}/jobs`
     : ats === "lever" ? `https://api.lever.co/v0/postings/${s}?mode=json`
+    : ats === "workable" ? `https://apply.workable.com/api/v1/widget/accounts/${s}`
+    : ats === "smartrecruiters" ? `https://api.smartrecruiters.com/v1/companies/${s}/postings?limit=100`
     : `https://api.ashbyhq.com/posting-api/job-board/${s}`;
 }
 
@@ -30,6 +34,8 @@ export function detectFromUrl(url: string): { ats: Ats; slug: string } | null {
   }
   if (host === "jobs.lever.co" || host === "api.lever.co") return { ats: "lever", slug: host === "api.lever.co" ? (u.pathname.split("/")[3] ?? slug) : slug };
   if (host === "jobs.ashbyhq.com") return { ats: "ashby", slug };
+  if (host === "apply.workable.com" && slug !== "j" && slug !== "api") return { ats: "workable", slug };
+  if ((host === "careers.smartrecruiters.com" || host === "jobs.smartrecruiters.com") && slug) return { ats: "smartrecruiters", slug: decodeURIComponent(u.pathname.split("/").filter(Boolean)[0] ?? "") };
   if (host.endsWith("greenhouse.io")) {
     if (host === "boards-api.greenhouse.io") return { ats: "greenhouse", slug: (u.pathname.split("/")[3] ?? "").toLowerCase() };
     if (slug === "embed") { const f = u.searchParams.get("for"); return f ? { ats: "greenhouse", slug: f.toLowerCase() } : null; }
@@ -80,6 +86,19 @@ export function parseFeed(ats: Ats, data: unknown): Posting[] {
       const lists = (Array.isArray(j.lists) ? j.lists : []) as { text?: unknown; content?: unknown }[];
       const desc = [str(j.descriptionPlain), ...lists.map((l) => `${str(l.text)}\n${plainText(str(l.content))}`), str(j.additionalPlain)].filter(Boolean).join("\n\n");
       out.push({ id: str(j.id), title: str(j.text).trim(), location: [str(cat.location), ...(Array.isArray(cat.allLocations) ? cat.allLocations.map(str) : [])].filter(Boolean).join(" / "), url: str(j.hostedUrl), posted_at: toSec(j.createdAt), description: desc ? desc.slice(0, MAX_DESCRIPTION) : null, employment_type: str(cat.commitment) || null });
+    }
+  } else if (ats === "workable") {
+    for (const j of ((data as { jobs?: unknown[] })?.jobs ?? []) as Record<string, unknown>[]) {
+      const loc = [str(j.city), str(j.state), str(j.country), String(j.telecommuting) === "true" ? "Remote" : ""].filter(Boolean).join(", ");
+      out.push({ id: str(j.shortcode), title: str(j.title).trim(), location: loc, url: str(j.url), posted_at: toSec(j.published_on) ?? toSec(j.created_at), description: null, employment_type: str(j.employment_type) || null });
+    }
+  } else if (ats === "smartrecruiters") {
+    for (const j of ((data as { content?: unknown[] })?.content ?? []) as Record<string, unknown>[]) {
+      const l = (j.location ?? {}) as Record<string, unknown>;
+      const co = ((j.company ?? {}) as Record<string, unknown>).identifier;
+      const country = str(l.country).toLowerCase() === "nz" ? "New Zealand" : str(l.country).toUpperCase();
+      const loc = [str(l.city), str(l.region), country, l.remote === true ? "Remote" : ""].filter(Boolean).join(", ");
+      out.push({ id: str(j.id), title: str(j.name).trim(), location: loc, url: `https://jobs.smartrecruiters.com/${encodeURIComponent(str(co))}/${encodeURIComponent(str(j.id))}`, posted_at: toSec(j.releasedDate), description: null, employment_type: str(((j.typeOfEmployment ?? {}) as Record<string, unknown>).label) || null });
     }
   } else {
     for (const j of ((data as { jobs?: unknown[] })?.jobs ?? []) as Record<string, unknown>[]) {

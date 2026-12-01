@@ -14,7 +14,11 @@ import { formatRelative, formatShort } from "../lib/format.ts";
 const CO_STATUS: [string, string][] = [["not_contacted", "Not contacted"], ["researching", "Researching"], ["contacted", "Contacted"], ["conversation", "In conversation"], ["referral", "Referral"], ["applied", "Applied"]];
 const STAGES: [string, string][] = [["to_reach", "To reach out"], ["drafted", "Message drafted"], ["sent", "Sent"], ["replied", "Replied"], ["call_booked", "Call booked"], ["call_done", "Call done"], ["thanked", "Thank-you sent"]];
 const feedLabel = (c: NetCompany): string =>
-  c.feed.status === "found" || c.feed.status === "big" ? `Job feed: ${c.feed.open ?? 0} open on ${c.feed.ats}` : c.feed.status === "none" ? "No public job feed" : c.feed.status === "error" ? "Job feed unreachable" : "Looking for a job feed…";
+  c.feed.status === "found" || c.feed.status === "big" ? `Job feed: ${c.feed.open ?? 0} open on ${c.feed.ats}`
+  : c.feed.status === "elsewhere" ? `Hires through ${c.feed.ats ?? "its own site"} (GRU can’t read it)`
+  : c.feed.status === "none" ? "No careers feed found"
+  : c.feed.status === "discover" ? "Checking their careers page…"
+  : c.feed.status === "error" ? "Job feed unreachable" : "Looking for a job feed…";
 const label = (list: [string, string][], k: string): string => list.find(([x]) => x === k)?.[1] ?? k;
 const TABS = [["week", "This week"], ["companies", "Companies"], ["people", "People"]] as const;
 type Tab = (typeof TABS)[number][0];
@@ -213,7 +217,7 @@ function CompanyDialog({ company, onClose, onOpenPerson }: { company: NetCompany
     <Modal open onClose={onClose} title={company.name} wide>
       {company.why && <p className="m-0 text-[13px] text-ink-2">{company.why}</p>}
       {company.about && <p className="m-0 text-[13px] text-ink-2"><span className="text-muted">What they do (from their website): </span>{company.about}</p>}
-      <p className="m-0 text-[12.5px] text-muted">{feedLabel(company)}{company.open_jobs > 0 ? ` · ${company.open_jobs} fit your search (in Apply today)` : ""}</p>
+      <p className="m-0 text-[12.5px] text-muted">{feedLabel(company)}{company.open_jobs > 0 ? ` · ${company.open_jobs} fit your search (in Apply today)` : ""}{company.careers_url && <> · <a href={company.careers_url} target="_blank" rel="noopener noreferrer" className="text-accent-text underline">Careers page ↗</a></>}</p>
       <CompanyLinks company={company} />
       <div>
         <h3 className="m-0 mb-1 text-[13px] font-semibold">Find people (opens a search in a new tab)</h3>
@@ -366,11 +370,12 @@ export type { NetPerson };
 
 function FeedSummary({ items }: { items: NetCompany[] }) {
   const withFeed = items.filter((c) => c.feed.status === "found" || c.feed.status === "big").length;
-  const pending = items.filter((c) => c.feed.status === "unknown").length;
+  const pending = items.filter((c) => c.feed.status === "unknown" || c.feed.status === "discover").length;
+  const elsewhere = items.filter((c) => c.feed.status === "elsewhere").length;
   const roles = items.reduce((n, c) => n + c.open_jobs, 0);
   return (
     <p className="m-0 text-[12.5px] text-muted">
-      {withFeed} of {items.length} companies have a public job feed that GRU checks every few hours{pending ? ` (${pending} still to look up)` : ""}.
+      {withFeed} of {items.length} companies have a public job feed that GRU checks every few hours{pending ? ` (${pending} still to look up)` : ""}.{elsewhere ? ` ${elsewhere} hire through systems GRU can’t read (their careers page is linked).` : ""}
       {" "}{roles} open role{roles === 1 ? "" : "s"} fit your search; they’re in Apply today. Companies you apply to or see in job alerts are added automatically.
     </p>
   );

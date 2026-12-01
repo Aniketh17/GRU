@@ -74,6 +74,8 @@ export function decide(c: Classification, link: LinkResult, settings: DecideSett
     // Linking never changes status, so a slightly lower bar is safe here.
     if (app) return confidence >= LINK_MIN ? { action: "link_only", reason: "confirmation for a tracked application" } : review("classify", "low confidence");
     if (confidence >= CREATE_MIN && link.company?.confident) return { action: "create_application", company: link.company.name, reason: "new application confirmed by email" };
+    // The company only known from the sender's own domain (e.g. putahi.tvnz.co.nz): still create it when the email clearly confirms an application.
+    if (confidence >= CREATE_MIN && link.company) return { action: "create_application", company: link.company.name, reason: "new application confirmed by email (company from the sender's domain)" };
     return review("link", "application confirmation for an unknown company");
   }
 

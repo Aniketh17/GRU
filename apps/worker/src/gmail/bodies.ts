@@ -21,6 +21,8 @@ import type { Status } from "../domain/applications.ts";
 import { normalizeName } from "../domain/normalize.ts";
 import type { Env } from "../env.ts";
 import { classifyWithAi } from "../lib/aiclassify.ts";
+import { BOARD_DOMAINS } from "../classify/rules.ts";
+import { domainMatches } from "../classify/classify.ts";
 import { encJson } from "../lib/enc.ts";
 import { log } from "../log/index.ts";
 import { getSettings } from "../routes/settings.ts";
@@ -126,6 +128,7 @@ async function understand(
     const ai = await classifyWithAi(env, db, text, now);
     if (ai && ai.cls !== (bodyC?.cls ?? headerCls)) bodyC = ai;
   }
+  if (bodyC?.cls === "offer" && BOARD_DOMAINS.some((d) => domainMatches(sender.domain, d))) bodyC = { cls: "alert", confidence: 0.8, rule: "board.not_offer" };
   const cls: MailClass = bodyC && bodyC.confidence >= 0.8 ? bodyC.cls : headerCls;
   const confidence = bodyC && bodyC.cls === cls ? bodyC.confidence : 0.75;
   // Always record what was read (length only, never the text) so a silent failure to read an email is visible.

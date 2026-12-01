@@ -101,17 +101,17 @@ networkRoutes.put("/goals", async (c) => {
 });
 
 // ---------------------------------------------------------------- companies
-interface CoRow { id: number; name: string; priority: number; status: string; source: string; why_enc: string | null; people: number; ats: string | null; feed_status: string; feed_open: number | null; feed_kept: number | null; feed_swept_at: number | null; website: string | null; about_enc: string | null; open_jobs: number }
+interface CoRow { id: number; name: string; priority: number; status: string; source: string; why_enc: string | null; people: number; ats: string | null; feed_status: string; feed_open: number | null; feed_kept: number | null; feed_swept_at: number | null; website: string | null; about_enc: string | null; open_jobs: number; careers_url: string | null }
 
 networkRoutes.get("/starter", (c) => c.json({ items: STARTER_COMPANIES, startups: STARTUP_IDEAS, note: "Ideas to check, not a promise any of them is hiring." }));
 
 networkRoutes.get("/companies", async (c) => {
   const rows = await c.get("db").all<CoRow>(
-    `SELECT c.id, c.name, c.priority, c.status, c.source, c.why_enc, c.ats, c.feed_status, c.feed_open, c.feed_kept, c.feed_swept_at, c.website, c.about_enc, (SELECT COUNT(*) FROM net_people p WHERE p.company_id = c.id) AS people,
+    `SELECT c.id, c.name, c.priority, c.status, c.source, c.why_enc, c.ats, c.feed_status, c.feed_open, c.feed_kept, c.feed_swept_at, c.website, c.about_enc, c.careers_url, (SELECT COUNT(*) FROM net_people p WHERE p.company_id = c.id) AS people,
        (SELECT COUNT(*) FROM jobs j WHERE j.net_company_id = c.id AND j.status IN ('new','shortlisted','saved')) AS open_jobs
      FROM net_companies c ORDER BY c.priority, c.name LIMIT 300`);
   return c.json({ items: await Promise.all(rows.map(async (r) => ({ id: r.id, name: r.name, priority: r.priority, status: r.status, source: r.source, people: r.people, why: await decText(c.env, "net_companies", "why_enc", r.id, r.why_enc),
-    feed: { ats: r.ats, status: r.feed_status, open: r.feed_open, kept: r.feed_kept, swept_at: r.feed_swept_at }, open_jobs: r.open_jobs, website: r.website,
+    feed: { ats: r.ats, status: r.feed_status, open: r.feed_open, kept: r.feed_kept, swept_at: r.feed_swept_at }, open_jobs: r.open_jobs, website: r.website, careers_url: r.careers_url,
     about: await decText(c.env, "net_companies", "about_enc", r.id, r.about_enc) }))) });
 });
 

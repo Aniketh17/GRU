@@ -210,7 +210,7 @@ export interface TailorData { title: string; company: string | null; description
 export interface Allowance { voice: Meter; transcription: Meter; chat: Meter; tailor: Meter; writing: Meter; total: number; free_daily: number }
 interface Meter { used: number; cap: number }
 export interface NetPerson { id: number; company_id: number | null; company: string | null; name: string; role: string | null; url: string | null; how: string | null; stage: string; warmth: number; next_followup_at: number | null; last_touch_at: number | null }
-export interface NetCompany { id: number; name: string; priority: number; status: string; source: string; people: number; why: string | null; feed: { ats: string | null; status: string; open: number | null; kept: number | null; swept_at: number | null }; open_jobs: number; website: string | null; about: string | null }
+export interface NetCompany { id: number; name: string; priority: number; status: string; source: string; people: number; why: string | null; feed: { ats: string | null; status: string; open: number | null; kept: number | null; swept_at: number | null }; open_jobs: number; website: string | null; about: string | null; careers_url: string | null }
 export interface SearchProfile { years: number; salary_floor: number; excluded_employers: string[]; per_company_limit: number; work_rights: "open" | "resident" | "sponsorship" }
 export interface SearchRules { titles: string[]; exclude: string[]; locations: string[]; fresh_days: number }
 export interface NetOverview {

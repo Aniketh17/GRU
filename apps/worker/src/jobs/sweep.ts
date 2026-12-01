@@ -5,11 +5,13 @@
 import type { Db } from "../db/client.ts";
 import { normalizeName } from "../domain/normalize.ts";
 import type { Env } from "../env.ts";
-import { ATS_LIST, DEFAULT_RULES, WORKER_MAX_FEED_BYTES, aboutFromHtml, feedUrl, greenhouseJobUrl, keep, parseFeed, plainText, slugCandidates, type Ats, type Posting, type SearchRules } from "../lib/ats.ts";
+import { ATS_ALL, ATS_LIST, DEFAULT_RULES, WORKER_MAX_FEED_BYTES, aboutFromHtml, feedUrl, greenhouseJobUrl, keep, parseFeed, plainText, slugCandidates, type Ats, type Posting, type SearchRules } from "../lib/ats.ts";
 import { titleNorm } from "../lib/dedupe.ts";
 import { encText } from "../lib/enc.ts";
 import { aucklandDate } from "../lib/timezone.ts";
 import { log } from "../log/index.ts";
+import { discover, type GetPage } from "../lib/careers.ts";
+import { repairNames } from "./repair.ts";
 
 const RESWEEP_SECONDS = 3 * 3600;
 const PER_FEED_CALLS = 5; // 1 fetch + up to 4 database calls
@@ -136,7 +138,27 @@ async function probeOne(env: Env, db: Db, co: Company, rules: SearchRules, now: 
     await ingest(env, db, co, t.ats, all.filter((p) => keep(p, now, rules)), new Set(all.map((p) => p.url)), all.length, now);
     return;
   }
-  await db.run("UPDATE net_companies SET feed_status = 'none', feed_checked_at = ? WHERE id = ?", now, co.id);
+  // No feed under its name: next, look at the company's own careers page.
+  await db.run("UPDATE net_companies SET feed_status = 'discover', feed_checked_at = ? WHERE id = ?", now, co.id);
+}
+
+/** Visits the company's website and careers page to see which hiring system it uses (at most 4 pages). */
+async function discoverOne(db: Db, co: Company & { website: string | null }, now: number, fetchFn: typeof fetch, reserve: number): Promise<void> {
+  const get: GetPage = async (url) => {
+    if (db.budget.remaining < reserve + 2) return null;
+    try {
+      const res = await charged(db, fetchFn, url, { headers: { Accept: "text/html", "User-Agent": "Mozilla/5.0 (compatible; GRU personal job assistant)" }, redirect: "follow" });
+      if (!res.ok || !/html/i.test(res.headers.get("content-type") ?? "html")) { await res.body?.cancel(); return null; }
+      const html = await readCapped(res, 350_000);
+      return html === null ? null : { url: res.url || url, html };
+    } catch { return null; }
+  };
+  const d = await discover(co.name, co.website, get);
+  const status = d.ats && d.slug ? "unknown" : d.system ? "elsewhere" : "none";
+  await db.run(
+    "UPDATE net_companies SET feed_status = ?, ats = ?, ats_slug = ?, careers_url = COALESCE(?, careers_url), website = COALESCE(website, ?), feed_checked_at = ?, feed_swept_at = NULL WHERE id = ?",
+    status, d.ats ?? d.system, d.slug, d.careers_url, d.website, now, co.id);
+  log("careers_discovered", { status, system: d.ats ?? d.system ?? "none" });
 }
 
 /** Companies Ani applied to, or saw hiring in a job alert, join Network automatically (no button to press). */
@@ -174,23 +196,26 @@ export async function runSweep(env: Env, db: Db, now: number, fetchFn: typeof fe
       await db.run("INSERT INTO kv (k, v) VALUES ('net_autoimport', ?1) ON CONFLICT(k) DO UPDATE SET v = excluded.v", today);
     }
 
-    const [probe, due, about] = await Promise.all([
+    await repairNames(db);
+    const [probe, due, about, toDiscover] = await Promise.all([
       db.first<Company>("SELECT id, name FROM net_companies WHERE feed_status = 'unknown' ORDER BY (ats IS NULL), priority, id LIMIT 1"),
       db.all<Company & { ats: Ats; ats_slug: string }>(
         "SELECT id, name, ats, ats_slug FROM net_companies WHERE feed_status IN ('found','error') AND ats IS NOT NULL AND ats_slug IS NOT NULL AND COALESCE(feed_swept_at, 0) < ? ORDER BY COALESCE(feed_swept_at, 0) LIMIT 2", now - RESWEEP_SECONDS),
       db.first<{ id: number; website: string }>("SELECT id, website FROM net_companies WHERE website IS NOT NULL AND about_checked_at IS NULL LIMIT 1"),
+      db.first<Company & { website: string | null }>("SELECT id, name, website FROM net_companies WHERE feed_status = 'discover' ORDER BY priority, id LIMIT 1"),
     ]);
 
     // A company with a careers link Ani pasted already knows its feed: sweep it now.
     if (probe && db.budget.remaining >= reserve + PER_FEED_CALLS) {
       const known = await db.first<{ ats: Ats | null; ats_slug: string | null }>("SELECT ats, ats_slug FROM net_companies WHERE id = ?", probe.id);
-      if (known?.ats && known.ats_slug) await sweepOne(env, db, { ...probe, ats: known.ats, ats_slug: known.ats_slug }, rules, now, fetchFn);
+      if (known?.ats && known.ats_slug && (ATS_ALL as readonly string[]).includes(known.ats)) await sweepOne(env, db, { ...probe, ats: known.ats, ats_slug: known.ats_slug }, rules, now, fetchFn);
       else await probeOne(env, db, probe, rules, now, fetchFn, reserve);
     }
     for (const co of due) {
       if (db.budget.remaining < reserve + PER_FEED_CALLS) break;
       await sweepOne(env, db, co, rules, now, fetchFn);
     }
+    if (toDiscover && db.budget.remaining >= reserve + 7) await discoverOne(db, toDiscover, now, fetchFn, reserve + 1);
     const nodesc = db.budget.remaining >= reserve + 3 ? await db.all<{ id: number; external_id: string; ats_slug: string }>(
       `SELECT j.id, j.external_id, c.ats_slug FROM jobs j JOIN net_companies c ON c.id = j.net_company_id
        WHERE j.description_enc IS NULL AND j.source = 'greenhouse' AND j.status IN ('new','shortlisted','saved') AND j.external_id IS NOT NULL ORDER BY j.id DESC LIMIT 3`) : [];
