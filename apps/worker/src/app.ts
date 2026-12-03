@@ -27,6 +27,7 @@ import { networkRoutes } from "./routes/network.ts";
 import { insightRoutes } from "./routes/insights.ts";
 import { feedRoutes } from "./routes/feeds.ts";
 import { sayFeedRoutes, sayRoutes } from "./routes/say.ts";
+import { extAuth, extKeyRoutes, extRoutes } from "./routes/ext.ts";
 import { agendaRoutes, noteRoutes, taskRoutes } from "./routes/notes.ts";
 import { healthRoutes } from "./routes/health.ts";
 import { mailRoutes } from "./routes/mail.ts";
@@ -46,6 +47,8 @@ app.use("*", async (c, next) => {
 app.use("*", killGuard);
 app.use("/api/*", requireSession);
 app.use("/api/*", lockedGuard);
+app.use("/ext/*", lockedGuard);
+app.use("/ext/*", extAuth);
 app.use("*", hygiene);
 
 app.route("/auth", authRoutes);
@@ -69,6 +72,8 @@ app.route("/api/network", networkRoutes);
 app.route("/api/insights", insightRoutes);
 app.route("/api/feeds", feedRoutes);
 app.route("/api/say", sayRoutes);
+app.route("/api/ext-keys", extKeyRoutes);
+app.route("/ext", extRoutes); // GRU for Chrome: connection-key auth (extAuth), not the session
 app.route("/api/notes", noteRoutes);
 app.route("/api/tasks", taskRoutes);
 app.route("/api/agenda", agendaRoutes);

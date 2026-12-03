@@ -377,3 +377,42 @@ export function HandsFreeCard() {
     </Card>
   );
 }
+
+/** GRU for Chrome: connection keys for the extension that fills application forms. */
+export function ExtensionCard() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const q = useQuery({ queryKey: ["extKeys"], queryFn: api.extKeys });
+  const [fresh, setFresh] = useState<string | null>(null);
+  const create = useMutation({ mutationFn: api.extKeyCreate, onSuccess: (r) => { setFresh(r.key); qc.invalidateQueries({ queryKey: ["extKeys"] }); } });
+  const revoke = useMutation({ mutationFn: api.extKeyRevoke, onSuccess: () => { qc.invalidateQueries({ queryKey: ["extKeys"] }); toast({ text: "Key removed. That extension can no longer reach GRU." }); } });
+  return (
+    <Card className="flex flex-col gap-3 p-5" aria-labelledby="s-ext">
+      <div>
+        <h2 id="s-ext" className="m-0 text-[15px] font-semibold">Chrome extension</h2>
+        <p className="m-0 text-[12.5px] text-muted">GRU for Chrome fills job application forms with what GRU knows: your details, work rights, a cover letter for the job and your saved answers. You upload your resume and press Submit yourself. It never runs on LinkedIn.</p>
+      </div>
+      {fresh ? (
+        <div className="flex flex-col gap-2 rounded-xl bg-sunken p-3 text-[13px]">
+          <strong>Your new connection key (shown once)</strong>
+          <code className="block rounded-lg bg-surface px-2 py-1.5 text-[12px] break-all">{fresh}</code>
+          <span className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => void navigator.clipboard?.writeText(fresh).then(() => toast({ text: "Key copied" }))}>Copy key</Button>
+            <Button size="sm" variant="quiet" onClick={() => setFresh(null)}>Done</Button>
+          </span>
+          <span className="text-[12px] text-muted">Paste it into the extension’s options (right-click the GRU icon, then Options). Keep it private: it lets the extension read your application details.</span>
+        </div>
+      ) : <div><Button size="sm" variant="primary" disabled={create.isPending} onClick={() => create.mutate()}>Create a connection key</Button></div>}
+      {(q.data?.items.length ?? 0) > 0 && (
+        <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+          {q.data?.items.map((k) => (
+            <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+              <span>Key #{k.id} · {k.last_used_at ? `last used ${new Date(k.last_used_at * 1000).toLocaleDateString("en-NZ")}` : "not used yet"}</span>
+              <Button size="sm" variant="quiet" onClick={() => revoke.mutate(k.id)}>Remove</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}

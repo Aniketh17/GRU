@@ -6,6 +6,8 @@ const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 export const hygiene: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (!MUTATING.has(c.req.method)) return next();
+  // The Chrome extension sends no site Origin; /ext/* has its own key, JSON and X-App checks (routes/ext.ts).
+  if (c.req.path.startsWith("/ext/")) return next();
   const ct = (c.req.header("Content-Type") ?? "").toLowerCase();
   if (!ct.startsWith("application/json")) return c.json({ error: "unsupported_media_type" }, 415);
   if (c.req.header("X-App") !== "gru") return c.json({ error: "forbidden" }, 403);
