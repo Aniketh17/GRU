@@ -10,7 +10,8 @@ const PAGE = `<!doctype html><html><head><title>Graduate Data Analyst Job in Auc
       document.getElementById("app").innerHTML = '<label for="cl">Cover letter</label><textarea id="cl"></textarea><label for="q">Which of the following statements best describes your right to work in New Zealand?</label><select id="q"><option>Select</option><option>I have a work visa</option></select>'; }; }, 1500);
 </script></body></html>`;
 
-test("the GRU button appears on Seek after moving to the application form without a reload, and the panel opens", async ({}, info) => {
+test("the GRU button appears on Seek after moving to the application form without a reload, and the panel opens", async ({ browserName }, info) => {
+  test.skip(browserName !== "chromium", "extensions need Chromium");
   test.skip(info.project.name !== "desktop", "one run is enough: it uses its own browser");
   const ext = path.resolve("apps/extension/dist");
   const ctx = await chromium.launchPersistentContext("", { channel: "chromium", headless: true, args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] });

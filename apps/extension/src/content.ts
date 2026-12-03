@@ -2,7 +2,7 @@
 // It never clicks Submit and never touches file uploads. Every filled field is outlined so Ani can check it.
 import { classify, pickOption, siteAllowed, type FieldDesc, type Fill, type Kind, type ScanField } from "./fields.ts";
 
-type G = typeof globalThis & { __gru?: boolean; __gruScan?: () => ScanField[]; __gruFill?: (v: [string, Fill][]) => Report; __gruCollect?: () => { label: string; value: string }[]; __gruOpen?: () => void };
+type G = typeof globalThis & { __gru?: boolean; __gruScan?: () => ScanField[]; __gruFill?: (v: [string, Fill][]) => Promise<Report>; __gruCollect?: () => { label: string; value: string }[]; __gruOpen?: () => void };
 const g = globalThis as G;
 export interface Report { filled: number; unsure: number; left: { fid: string; label: string }[] }
 
@@ -96,7 +96,9 @@ export function scan(): ScanField[] {
     const options = radios.map((r) => text(r.labels?.[0]) || r.value);
     const fid = `f${n++}`;
     live.set(fid, { el: first, radios, kind: "radio" });
-    out.push({ fid, label, key: classify(describe(first, label, "radio", options), "radio"), kind: "radio", options, empty: !radios.some((r) => r.checked) });
+    const key = classify(describe(first, label, "radio", options), "radio");
+    // A cover-letter choice is "empty" even when "Don't include" is pre-selected: GRU still switches it to "Write" (an empty box is never overwritten).
+    out.push({ fid, label, key, kind: "radio", options, empty: key === "cover_letter" || !radios.some((r) => r.checked) });
   }
   return out;
 }
@@ -112,14 +114,44 @@ function setNative(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElemen
 
 const mark = (el: HTMLElement, sure: boolean) => { el.style.outline = `2px solid ${sure ? GREEN : AMBER}`; el.style.outlineOffset = "2px"; el.setAttribute("data-gru-filled", sure ? "sure" : "check"); };
 
-export function fill(values: [string, Fill][]): Report {
+const WRITE_OPTION = /\b(write|type|enter|paste|compose)\b/i;
+const NOT_WRITE = /\b(upload|attach|don'?t|do not|no cover|without|skip|none)\b/i;
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Seek and others ask "Cover letter: upload / write / none" first; the text box appears only after "Write" is chosen.
+ * Choose "Write", wait for the new box (up to 3 s), then fill it.
+ */
+async function writeCover(radios: HTMLInputElement[], letter: string): Promise<HTMLElement | null> {
+  const opt = radios.find((x) => { const t = text(x.labels?.[0]) || x.value; return WRITE_OPTION.test(t) && !NOT_WRITE.test(t); });
+  if (!opt) return null;
+  const before = new Set(Array.from(document.querySelectorAll("textarea, [contenteditable='true']")).filter((e) => visible(e as HTMLElement)));
+  if (!opt.checked) opt.click();
+  for (let i = 0; i < 30; i++) {
+    const box = Array.from(document.querySelectorAll<HTMLElement>("textarea, [contenteditable='true']"))
+      .find((e) => visible(e) && !e.closest("#gru-panel-host") && (!before.has(e) || /cover/i.test(labelOf(e))) && !((e as HTMLTextAreaElement).value ?? e.textContent ?? "").trim());
+    if (box) {
+      if (box.tagName === "TEXTAREA") setNative(box as HTMLTextAreaElement, letter);
+      else { box.focus(); document.execCommand("insertText", false, letter); }
+      return box;
+    }
+    await wait(100);
+  }
+  return null;
+}
+
+export async function fill(values: [string, Fill][]): Promise<Report> {
   const r: Report = { filled: 0, unsure: 0, left: [] };
   const want = new Map(values);
   for (const [fid, l] of live) {
     const v = want.get(fid);
     if (!v) continue;
     let ok = false;
-    if (l.kind === "radio" && l.radios) {
+    if (l.kind === "radio" && l.radios && v.from === "cover") {
+      const box = await writeCover(l.radios, v.value);
+      if (box) { mark(box, v.sure); r.filled++; }
+      continue;
+    } else if (l.kind === "radio" && l.radios) {
       const i = pickOption(l.radios.map((x) => text(x.labels?.[0]) || x.value), v.value);
       if (i >= 0) { l.radios[i]?.click(); ok = true; }
     } else if (l.kind === "select") {
@@ -226,11 +258,13 @@ async function render(root: ShadowRoot): Promise<void> {
     const fillBtn = el("button", { class: "pr" }, "Fill this form");
     fillBtn.onclick = async () => {
       fillBtn.disabled = true; fillBtn.textContent = "Filling…";
-      const r = await send<{ filled: number; unsure: number; cover: boolean; questions: { frameId: number; fid: string; label: string }[]; skipped: string[] }>({ type: "fill", jobId: job?.id ?? null });
+      const r = await send<{ filled: number; unsure: number; cover: boolean; coverNeedsJob: boolean; questions: { frameId: number; fid: string; label: string }[]; skipped: string[] }>({ type: "fill", jobId: job?.id ?? null });
       fillBtn.disabled = false; fillBtn.textContent = "Fill again";
       out.replaceChildren();
       if (r.error) { out.append(el("p", {}, `Couldn’t fill: ${r.error}.`)); return; }
       out.append(el("p", {}, `Filled ${r.filled} field${r.filled === 1 ? "" : "s"}${r.unsure ? ` (${r.unsure} to check, outlined amber)` : ""}${r.cover ? ", including the cover letter" : ""}. Upload your resume, check everything, then submit.`));
+      if (r.coverNeedsJob) out.append(el("p", {}, "This form has a cover letter, but GRU needs the job first to write it: open the job ad, click “Add this job to GRU”, then come back and fill again."));
+      if (r.filled === 0 && !r.coverNeedsJob) out.append(el("p", { class: "m" }, "Nothing on this step matched what GRU knows. On multi-step forms (like Seek), press Continue and click Fill again on each step."));
       if (r.questions.length) {
         out.append(el("p", { class: "m" }, "Questions GRU couldn’t answer:"));
         const ul = el("ul");

@@ -47,3 +47,26 @@ test("fills a sample application form, leaves personal questions and files alone
   await expect(page.locator("#cit")).toHaveAttribute("data-gru-filled", "check");
   expect(submitted).toBe(false);
 });
+
+const SEEK_COVER = `<!doctype html><html><body><form>
+  <fieldset><legend>Cover letter</legend>
+    <label><input type="radio" name="cl" value="upload"> Upload a cover letter</label>
+    <label><input type="radio" name="cl" value="write"> Write a cover letter</label>
+    <label><input type="radio" name="cl" value="none" checked> Don't include a cover letter</label>
+  </fieldset><div id="slot"></div>
+  <script>document.querySelectorAll("input[name=cl]").forEach((r) => r.addEventListener("change", () => {
+    document.getElementById("slot").innerHTML = r.value === "write" ? '<textarea id="letter" aria-label="Write your cover letter"></textarea>' : ""; }));</script>
+</form></body></html>`;
+
+test("Seek-style cover letter: chooses 'Write a cover letter', waits for the box, and fills it", async ({ page }) => {
+  await page.setContent(SEEK_COVER);
+  await page.addScriptTag({ content: readFileSync("apps/extension/dist/content.js", "utf8") });
+  const fields = await page.evaluate(() => (globalThis as unknown as { __gruScan: () => ScanField[] }).__gruScan());
+  expect(fields.find((f) => f.kind === "radio")?.key).toBe("cover_letter");
+  // "Don't include" is pre-selected, as on Seek: GRU must still switch it to Write.
+  const values = [...buildValues(fields, P, { cover: "Dear Hiring Team,\n\nI am applying.", why_role: null, why_company: null }, new Map())];
+  const report = await page.evaluate((v) => (globalThis as unknown as { __gruFill: (v: unknown) => Promise<{ filled: number }> }).__gruFill(v), values);
+  expect(report.filled).toBe(1);
+  await expect(page.locator("input[value=write]")).toBeChecked();
+  await expect(page.locator("#letter")).toHaveValue(/^Dear Hiring Team,/);
+});

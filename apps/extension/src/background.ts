@@ -24,7 +24,7 @@ async function api<T>(method: "GET" | "POST", path: string, body?: unknown): Pro
 async function inject(tabId: number): Promise<void> {
   try { await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ["content.js"] }); } catch { /* a frame GRU may not enter */ }
 }
-async function inFrames<T>(tabId: number, func: (...a: never[]) => T, args: unknown[] = [], frameIds?: number[]): Promise<FrameResult<T>[]> {
+async function inFrames<T>(tabId: number, func: (...a: never[]) => T | Promise<T>, args: unknown[] = [], frameIds?: number[]): Promise<FrameResult<T>[]> {
   try {
     const res = await chrome.scripting.executeScript({ target: frameIds ? { tabId, frameIds } : { tabId, allFrames: true }, func, args });
     return (res as FrameResult<T>[]).filter((r) => r.result !== undefined && r.result !== null);
@@ -70,12 +70,12 @@ async function fillTab(tabId: number, jobId: number | null) {
     }
     const values = [...buildValues(f.result, p, texts, memory)];
     if (!values.length) continue;
-    const [r] = await inFrames<{ filled: number; unsure: number }>(tabId, (v: [string, Fill][]) => (globalThis as unknown as { __gruFill: (v: [string, Fill][]) => { filled: number; unsure: number } }).__gruFill(v), [values], [f.frameId]);
+    const [r] = await inFrames<{ filled: number; unsure: number }>(tabId, (v: [string, Fill][]) => (globalThis as unknown as { __gruFill: (v: [string, Fill][]) => Promise<{ filled: number; unsure: number }> }).__gruFill(v), [values], [f.frameId]);
     filled += r?.result.filled ?? 0;
     unsure += r?.result.unsure ?? 0;
   }
   const skipped = all.filter((f) => !f.key && f.empty && f.label && f.label.length < 80 && f.kind !== "text").map((f) => f.label);
-  return { filled, unsure, cover: Boolean(texts.cover) && needCover, questions: unanswered, skipped: [...new Set(skipped)] };
+  return { filled, unsure, cover: Boolean(texts.cover) && needCover, coverNeedsJob: needCover && !jobId, questions: unanswered, skipped: [...new Set(skipped)] };
 }
 
 chrome.runtime.onMessage.addListener((m: Record<string, unknown>, sender: { tab?: { id?: number } }, reply: (r: unknown) => void) => {
