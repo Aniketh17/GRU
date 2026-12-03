@@ -28,7 +28,7 @@ describe("Hey Siri, GRU brief", () => {
 
 describe("morning pre-write", () => {
   it("writes the tailored bullets for the best job before Ani opens it, once per run and at most 10 a day", async () => {
-    const RESUME = "Aniketh Kumar\nBSc Computer Science\n- Built GRU, a job-search assistant on Cloudflare Workers with TypeScript and D1\n- Trained a PyTorch image classifier reaching 92% accuracy on a public dataset\n- Built Python and SQL data pipelines for a student analytics project\nSkills: Python, TypeScript, SQL";
+    const RESUME = "Aniketh K\nBSc Computer Science\n- Built GRU, a job-search assistant on Cloudflare Workers with TypeScript and D1\n- Trained a PyTorch image classifier reaching 92% accuracy on a public dataset\n- Built Python and SQL data pipelines for a student analytics project\nSkills: Python, TypeScript, SQL";
     await call("/api/resume-profiles", { json: { label: "r", text: RESUME }, cookie });
     const desc = "Graduate role in Auckland, New Zealand. What you'll need\n- Python and SQL\n- TypeScript\n- Experience with data pipelines\nWe build analytics products for farms and want curious graduates who like shipping software.";
     const job = (await (await call("/api/jobs", { json: { title: "Graduate Data Engineer", company: "Acme", url: "https://example.com/x", description: desc }, cookie })).json()) as { id: number };

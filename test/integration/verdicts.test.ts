@@ -9,7 +9,7 @@ afterEach(async () => {
   await clearAuthState();
 });
 
-const RESUME = "Aniketh Kumar\nBSc Computer Science, University of Auckland, Python, SQL, PostgreSQL, Docker, Git, React and TypeScript projects in Auckland.";
+const RESUME = "Aniketh K\nBSc Computer Science, University of Auckland, Python, SQL, PostgreSQL, Docker, Git, React and TypeScript projects in Auckland.";
 const BASE = "Graduate role in Auckland, New Zealand, building data products for our customers every day with a friendly team.\nWhat you'll need\n- Python and SQL\n- Docker\n- A degree in Computer Science\nBenefits\n- Lunch";
 const add = async (title: string, description: string, n: number) => ((await (await call("/api/jobs", { json: { title, company: `Co${n}`, url: `https://example.com/v/${n}`, description }, cookie })).json()) as { id: number }).id;
 

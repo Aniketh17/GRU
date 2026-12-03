@@ -18,7 +18,7 @@ function properNouns(text: string): string[] {
   for (const s of sentences) {
     const words = s.trim().split(/\s+/);
     words.forEach((w, i) => {
-      const clean = w.replace(/^[^A-Za-z]+|[^A-Za-z0-9+#.]+$/g, "");
+      const clean = w.replace(/^[^A-Za-z]+|[^A-Za-z0-9+#.]+$/g, "").replace(/\.+$/, "");
       if (i > 0 && /^[A-Z][A-Za-z0-9+#.]{1,}$/.test(clean) && !COMMON.has(clean.toLowerCase())) out.push(clean.toLowerCase());
     });
   }
@@ -27,12 +27,15 @@ function properNouns(text: string): string[] {
 
 export interface Grounding { ok: boolean; flagged: string[] }
 
+/** Words of letters and forms that are never claims about Ani (greetings, sign-offs, months, days). */
+const FORM_WORDS = "Dear Hiring Team Manager Recruiter Kind Regards Best Thank You Yours Sincerely Hi Hello January February March April May June July August September October November December Monday Tuesday Wednesday Thursday Friday New Zealand NZ";
+
 /** Lists everything in `rewrite` that Ani's resume does not support. */
 export function checkGrounded(rewrite: string, resume: string): Grounding {
   const flagged = new Set<string>();
   const resumeNums = numbersIn(resume);
   for (const n of numbersIn(rewrite)) if (!resumeNums.has(n)) flagged.add(n);
-  const resumeWords = wordsIn(resume);
+  const resumeWords = wordsIn(`${resume}\n${FORM_WORDS}`);
   for (const p of properNouns(rewrite)) if (!resumeWords.has(p)) flagged.add(p);
   const have = new Set(extractSkills(resume));
   for (const s of extractSkills(rewrite)) if (!have.has(s)) flagged.add(s);

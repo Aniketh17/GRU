@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { asksForJob, draft, nameFromResume } from "../../apps/worker/src/lib/outreach.ts";
 
-const base = { personName: "Priya Nair", role: "Data Engineer", company: "Xero", skills: ["python", "sql"], yourName: "Aniketh Kumar" };
+const base = { personName: "Priya Nair", role: "Data Engineer", company: "Xero", skills: ["python", "sql"], yourName: "Aniketh K" };
 
 describe("outreach drafts", () => {
   it("a connection note fits LinkedIn's 200 characters and never asks for a job", () => {
@@ -25,13 +25,13 @@ describe("outreach drafts", () => {
   it("works with little information and signs with the resume name when there is one", () => {
     const d = draft("coffee", { personName: "Sam", role: null, company: null, skills: [], yourName: null });
     assert.ok(d.text.includes("Hi Sam"));
-    assert.ok(draft("coffee", base).text.includes("Aniketh Kumar"));
+    assert.ok(draft("coffee", base).text.includes("Aniketh K"));
   });
   it("detects drafts that drift into asking for work", () => {
     assert.equal(asksForJob("Are you hiring? I'd love a referral."), true);
   });
   it("reads a name from the top of a resume only when it looks like a name", () => {
-    assert.equal(nameFromResume("Aniketh Kumar\nBSc"), "Aniketh Kumar");
+    assert.equal(nameFromResume("Aniketh K\nBSc"), "Aniketh K");
     assert.equal(nameFromResume("Curriculum Vitae of a candidate\n"), null);
   });
 });

@@ -12,8 +12,10 @@ const list = (xs: string[]): string => (xs.length <= 1 ? (xs[0] ?? "") : `${xs.s
 
 /** The first line of a resume when it looks like a person's name (2 to 3 capitalised words). */
 export function nameFromResume(resume: string): string | null {
-  const line = resume.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
-  return /^[A-Z][a-z'-]+(?: [A-Z][a-z'-]+){1,2}$/.test(line) ? line : null;
+  // "ANIKETH K | a@b.com | 021..." or "Aniketh K": the part before any separator, 2 to 3 words of letters.
+  const line = (resume.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "").split(/\s*[|•·,]\s*|\s+[-–]\s+|\s{3,}/)[0]?.trim() ?? "";
+  if (!/^[A-Za-zÀ-ÿ'-]+(?: [A-Za-zÀ-ÿ'-]+){1,2}$/.test(line) || /\b(resume|curriculum|vitae|cv)\b/i.test(line)) return null;
+  return line === line.toUpperCase() ? line.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()) : line;
 }
 
 export function draft(kind: DraftKind, i: DraftInput): { text: string; limit: number | null } {

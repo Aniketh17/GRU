@@ -30,7 +30,7 @@ describe("which field is which", () => {
   });
 });
 
-const P: Profile = { full_name: "Ani Kumar", first_name: "Ani", last_name: "Kumar", email: "ani@example.com", phone: "021 123 4567", city: "Auckland", country: "New Zealand", linkedin: "https://linkedin.com/in/ani", github: "https://github.com/ani", portfolio: null, work_rights: "Post-study work visa (open work rights in New Zealand); no sponsorship needed", notice: "Two weeks", salary: "NZD 70,000-80,000", relocate: null, heard: "Company website", degree: "BSc Computer Science", school: "University of Auckland", grad_year: "2026", needs_sponsorship: false, nz_resident: false };
+const P: Profile = { full_name: "Ani K", first_name: "Ani", last_name: "K", email: "ani@example.com", phone: "021 123 4567", city: "Auckland", country: "New Zealand", linkedin: "https://linkedin.com/in/ani", github: "https://github.com/ani", portfolio: null, work_rights: "Post-study work visa (open work rights in New Zealand); no sponsorship needed", notice: "Two weeks", salary: "NZD 70,000-80,000", relocate: null, heard: "Company website", degree: "BSc Computer Science", school: "University of Auckland", grad_year: "2026", needs_sponsorship: false, nz_resident: false };
 const f = (fid: string, key: ScanField["key"], empty = true): ScanField => ({ fid, label: fid, key, kind: "text", options: [], empty });
 
 describe("what goes in each field", () => {

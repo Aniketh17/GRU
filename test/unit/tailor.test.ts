@@ -62,3 +62,22 @@ describe("resume bullets", () => {
     assert.deepEqual(lines, ["Built a tool that saved the team five hours every week"]);
   });
 });
+
+import { nameFromResume } from "../../apps/worker/src/lib/outreach.ts";
+describe("cover-letter fixes", () => {
+  it("does not treat greetings, sign-offs or a name before a full stop as invented", () => {
+    const resume = "Ani K\n- Won 1st of 65+ teams at the Beyonders Hackathon";
+    const letter = "Dear Hiring Team,\n\nI'm applying for the role at MAF NZ. I won 1st of 65+ teams at the Beyonders Hackathon.\n\nKind regards,\nAni K";
+    assert.deepEqual(checkGrounded(letter, `${resume}\nMAF NZ is hiring`), { ok: true, flagged: [] });
+    assert.equal(checkGrounded("I worked at Google.", resume).ok, false); // still catches real inventions
+  });
+  it("joins resume bullets that a PDF wrapped onto several lines", () => {
+    const lines = resumeBullets("• Prompt\nwhisperer award for best use of AI; won 1st of 65+ teams at the Beyonders Hackathon\n• Built a data pipeline in Python for a student analytics project");
+    assert.deepEqual(lines, ["Prompt whisperer award for best use of AI; won 1st of 65+ teams at the Beyonders Hackathon", "Built a data pipeline in Python for a student analytics project"]);
+  });
+  it("reads the name from common resume headers", () => {
+    assert.equal(nameFromResume("ANIKETH K | a@b.com | 021 000 000\n"), "Aniketh K");
+    assert.equal(nameFromResume("Aniketh K\n"), "Aniketh K");
+    assert.equal(nameFromResume("Curriculum Vitae\n"), null);
+  });
+});

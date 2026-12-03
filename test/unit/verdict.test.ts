@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { extractResumeFacts } from "../../apps/worker/src/jobs/scoring.ts";
 import { DEFAULT_PROFILE, judgeJob, mustHaveLines, salaryMax } from "../../apps/worker/src/jobs/verdict.ts";
 
-const RESUME = "Aniketh Kumar\nBSc Computer Science, University of Auckland\n- Built a Python and SQL data pipeline on PostgreSQL with Docker\n- Built React dashboards in TypeScript";
+const RESUME = "Aniketh K\nBSc Computer Science, University of Auckland\n- Built a Python and SQL data pipeline on PostgreSQL with Docker\n- Built React dashboards in TypeScript";
 const facts = extractResumeFacts(RESUME);
 const none = { recent: 0, autoScreen: false };
 const job = (description: string, title = "Graduate Data Engineer", company = "Acme") => ({ title, company, description });

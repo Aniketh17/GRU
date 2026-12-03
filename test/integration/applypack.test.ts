@@ -10,7 +10,7 @@ afterEach(async () => {
 });
 
 const BULLET = "Built GRU, a job-search assistant on Cloudflare Workers with TypeScript and D1";
-const RESUME = `Aniketh Kumar\nBSc Computer Science\n- ${BULLET}\n- Trained a PyTorch classifier reaching 92% accuracy\nSkills: Python, TypeScript, SQL`;
+const RESUME = `Aniketh K\nBSc Computer Science\n- ${BULLET}\n- Trained a PyTorch classifier reaching 92% accuracy\nSkills: Python, TypeScript, SQL`;
 async function seed() {
   const r = (await (await call("/api/resume-profiles", { json: { label: "Main", text: RESUME }, cookie })).json()) as { id: number };
   const j = (await (await call("/api/jobs", { json: { title: "Graduate Software Engineer", company: "Kiwi Robotics", url: "https://example.com/k/1", description: "Requirements: TypeScript and SQL. We build robots for farms in New Zealand." }, cookie })).json()) as { id: number };
@@ -30,9 +30,9 @@ describe("apply pack", () => {
   it("keeps standard answers encrypted, with the work-rights line filled in by default", async () => {
     const first = (await (await call("/api/jobs/profile/answers", { cookie })).json()) as { work_rights: string };
     expect(first.work_rights).toMatch(/Post-study work visa/);
-    await call("/api/jobs/profile/answers", { method: "PUT", json: { full_name: "Aniketh Kumar", email: "a@example.com" }, cookie });
+    await call("/api/jobs/profile/answers", { method: "PUT", json: { full_name: "Aniketh K", email: "a@example.com" }, cookie });
     expect((await env.DB.prepare("SELECT v FROM kv WHERE k = 'standard_answers'").first<{ v: string }>())?.v).not.toContain("Aniketh");
-    expect(((await (await call("/api/jobs/profile/answers", { cookie })).json()) as { full_name: string }).full_name).toBe("Aniketh Kumar");
+    expect(((await (await call("/api/jobs/profile/answers", { cookie })).json()) as { full_name: string }).full_name).toBe("Aniketh K");
   });
 
   it("writes why-role answers from resume lines only; an AI answer that invents something falls back to the template", async () => {

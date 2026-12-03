@@ -23,7 +23,16 @@ export interface TailorAnalysis {
 
 /** Resume lines that read like bullets or accomplishments. */
 export function resumeBullets(resume: string): string[] {
-  const lines = resume.split(/\r?\n/).map((l) => l.replace(/^[\s\-*•·▪●–]+/, "").replace(/\s+/g, " ").trim());
+  const lines: string[] = [];
+  for (const raw of resume.split(/\r?\n/)) {
+    const bullet = /^[\s]*[-*•·▪●–]/.test(raw);
+    const l = raw.replace(/^[\s\-*•·▪●–]+/, "").replace(/\s+/g, " ").trim();
+    if (!l) continue;
+    const prev = lines[lines.length - 1];
+    // A wrapped line: no bullet of its own, starts in lower case, and the line before did not end a sentence.
+    if (prev !== undefined && !bullet && /^[a-z(0-9]/.test(l) && !/[.!?:]$/.test(prev)) lines[lines.length - 1] = `${prev} ${l}`;
+    else lines.push(l);
+  }
   // Achievements are sentences about what you did: not contact lines, skills lists, education or section headings.
   const EDU = /\b(?:university|bsc|b\.sc|bachelor|master|diploma|gpa|high school)\b/i;
   const HEAD = /^(?:email|phone|linkedin|github|www\.|skills?\b|technologies|languages|tools)/i;

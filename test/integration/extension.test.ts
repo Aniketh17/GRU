@@ -9,7 +9,7 @@ afterEach(async () => {
   await clearAuthState();
 });
 
-const RESUME = "Ani Kumar\nBSc Computer Science, University of Auckland, 2026\n- Built GRU, a job-search assistant on Cloudflare Workers with TypeScript and D1\n- Trained a PyTorch image classifier reaching 92% accuracy\nSkills: Python, TypeScript, SQL";
+const RESUME = "Ani K\nBSc Computer Science, University of Auckland, 2026\n- Built GRU, a job-search assistant on Cloudflare Workers with TypeScript and D1\n- Trained a PyTorch image classifier reaching 92% accuracy\nSkills: Python, TypeScript, SQL";
 async function newKey(): Promise<string> { return ((await (await call("/api/ext-keys", { json: {}, cookie })).json()) as { key: string }).key; }
 const ext = (key: string, path: string, json?: unknown, ai?: unknown) =>
   call(`/ext${path}`, { ...(json ? { json } : {}), headers: { Authorization: `Bearer ${key}`, "X-App": "gru", Origin: "chrome-extension://abc" } } as never, ai ? { AI: ai as never } : undefined);
@@ -31,7 +31,7 @@ describe("GRU for Chrome", () => {
     await call("/api/resume-profiles", { json: { label: "r", text: RESUME }, cookie });
     await call("/api/jobs/profile/answers", { method: "PUT", json: { email: "ani@example.com", phone: "021 123 4567", city: "Auckland" }, cookie });
     const p = (await (await ext(key, "/profile")).json()) as Record<string, unknown>;
-    expect(p).toMatchObject({ first_name: "Ani", last_name: "Kumar", email: "ani@example.com", city: "Auckland", country: "New Zealand", needs_sponsorship: false, school: "University of Auckland", grad_year: "2026" });
+    expect(p).toMatchObject({ first_name: "Ani", last_name: "K", email: "ani@example.com", city: "Auckland", country: "New Zealand", needs_sponsorship: false, school: "University of Auckland", grad_year: "2026" });
     expect(String(p.work_rights)).toMatch(/Post-study work visa/);
   });
 
@@ -54,14 +54,37 @@ describe("GRU for Chrome", () => {
     const key = await newKey();
     await call("/api/resume-profiles", { json: { label: "r", text: RESUME }, cookie });
     const j = (await (await call("/api/jobs", { json: { title: "Graduate Software Engineer", company: "Kiwi Robotics", url: "https://example.com/k", description: "Requirements: TypeScript, Python and SQL. We build robots for farms in New Zealand and want graduates who ship." }, cookie })).json()) as { id: number };
-    const lying = { run: async () => ({ response: `Dear Hiring Team,\n\n${"I led 50 engineers at Google for ten years building Kubernetes. ".repeat(20)}\n\nKind regards,\nAni Kumar` }) };
+    const lying = { run: async () => ({ response: `Dear Hiring Team,\n\n${"I led 50 engineers at Google for ten years building Kubernetes. ".repeat(20)}\n\nKind regards,\nAni K` }) };
     const t = (await (await ext(key, "/texts", { job_id: j.id, cover: true }, lying)).json()) as { cover: string };
     expect(t.cover).toMatch(/^Dear Hiring Team,/);
     expect(t.cover).not.toMatch(/Google/);
     expect(t.cover).toMatch(/Graduate Software Engineer role at Kiwi Robotics/);
+    expect(t.cover).not.toMatch(/\[/); // no blanks to fill in
+    expect(t.cover).toMatch(/Kind regards,\nAni K$/);
     const again = (await (await ext(key, "/texts", { job_id: j.id, cover: true }, { run: async () => { throw new Error("must not be called"); } })).json()) as { cover: string };
     expect(again.cover).toBe(t.cover);
     expect((await env.DB.prepare("SELECT cover_enc FROM job_kits").first<{ cover_enc: string }>())?.cover_enc).not.toContain("Dear");
+  });
+
+  it("keeps an honest, specific AI letter (greeting and sign-off included) and fills in Ani's name", async () => {
+    const key = await newKey();
+    await call("/api/resume-profiles", { json: { label: "r", text: RESUME }, cookie });
+    const j = (await (await call("/api/jobs", { json: { title: "Junior Automation Engineer", company: "MAF NZ", url: "https://example.com/m", description: "MAF NZ flies medical and community flights. Requirements: TypeScript, Python and SQL. You will automate our scheduling tools." }, cookie })).json()) as { id: number };
+    const para = "I built GRU, a job-search assistant on Cloudflare Workers with TypeScript and D1, and trained a PyTorch image classifier reaching 92% accuracy. ";
+    const letter = `Dear Hiring Team,
+
+I'm applying for the Junior Automation Engineer role at MAF NZ. MAF NZ flies medical and community flights, and automating your scheduling tools is work I'd be proud of.
+
+${para.repeat(5)}
+
+You ask for TypeScript, Python and SQL, all of which I use.
+
+I'd welcome a conversation. Thank you for your time.
+
+Kind regards,
+Ani K`;
+    const t = (await (await ext(key, "/texts", { job_id: j.id, cover: true }, { run: async () => ({ response: letter }) })).json()) as { cover: string };
+    expect(t.cover).toBe(letter);
   });
 
   it("remembers Ani's answers (encrypted) and reuses them for similar questions", async () => {
