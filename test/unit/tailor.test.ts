@@ -81,3 +81,25 @@ describe("cover-letter fixes", () => {
     assert.equal(nameFromResume("Curriculum Vitae\n"), null);
   });
 });
+
+import { aiPhrases, checkClaims } from "../../apps/worker/src/lib/grounding.ts";
+describe("cover letters only claim what the resume shows, and sound human", () => {
+  const RES = "Aniketh K\nMaster of Artificial Intelligence\nData Engineering Intern, Manukora: built an LLM-agent system that writes, tests and deploys ETL pipelines in Python\nTechnical Leadership: Coordinated backend architecture for a 4-person team";
+  const JD = "MAF NZ builds grading, sorting and packaging lines. You will do PLC programming, use SQL and improve OEE. Java or JavaScript an advantage.";
+  it("catches job-ad skills presented as the applicant's own (the real letter Ani got)", () => {
+    const bad = "My proficiency in languages such as Python, Java, and JavaScript, as well as my experience with PLC programming, SQL, and OEE, aligns well with the requirements of this role.";
+    const g = checkClaims(bad, RES, "Junior Automation Engineer MAF NZ", JD);
+    assert.equal(g.ok, false);
+    for (const w of ["java", "javascript", "plc", "oee", "sql"]) assert.ok(g.flagged.includes(w), w);
+  });
+  it("still lets sentences about the company use the job ad, and true claims through", () => {
+    const ok = "MAF NZ builds grading, sorting and packaging lines, and the PLC side of that interests me. At Manukora I built an LLM-agent system that writes, tests and deploys ETL pipelines in Python.";
+    assert.equal(checkClaims("MAF NZ builds grading, sorting and packaging lines with PLC programming.", RES, "MAF NZ", JD).ok, true);
+    assert.equal(checkClaims("At Manukora I built an LLM-agent system that writes, tests and deploys ETL pipelines in Python.", RES, "MAF NZ", JD).ok, true);
+    void ok;
+  });
+  it("lists machine-sounding phrases", () => {
+    assert.deepEqual(aiPhrases("I'm excited to apply, where I can utilize my skills. I'm confident I'd be a great asset."), ["excited to apply", "i'm excited", "utilize", "great asset", "i'm confident", "confident that"].filter((p) => "i'm excited to apply, where i can utilize my skills. i'm confident i'd be a great asset.".includes(p)));
+    assert.deepEqual(aiPhrases("At Manukora I built the pipeline agent, and it now runs every night."), []);
+  });
+});

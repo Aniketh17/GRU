@@ -87,6 +87,31 @@ Ani K`;
     expect(t.cover).toBe(letter);
   });
 
+  it("sends a letter that claims job-ad skills back to be fixed, and keeps only the honest rewrite", async () => {
+    const key = await newKey();
+    await call("/api/resume-profiles", { json: { label: "r", text: RESUME }, cookie });
+    const j = (await (await call("/api/jobs", { json: { title: "Junior Automation Engineer", company: "MAF NZ", url: "https://example.com/p", description: "MAF NZ builds grading and packaging lines. You will do PLC programming and improve OEE using TypeScript and SQL tools for our plants." }, cookie })).json()) as { id: number };
+    const para = "I built GRU, a job-search assistant on Cloudflare Workers with TypeScript and D1, and trained a PyTorch image classifier reaching 92% accuracy. ";
+    const body = (extra: string) => `Dear Hiring Team,
+
+I'm applying for the Junior Automation Engineer role at MAF NZ. MAF NZ builds grading and packaging lines, and that kind of hands-on engineering appeals to me.
+
+${para.repeat(6)}${extra}
+
+I'd welcome a conversation. Thank you for your time.
+
+Kind regards,
+Ani K`;
+    const prompts: string[] = [];
+    let n = 0;
+    const ai = { run: async (_m: string, input: { messages: { content: string }[] }) => { prompts.push(input.messages.at(-1)?.content ?? ""); n++; return { response: n === 1 ? body(" I'm excited to bring my experience with PLC programming and OEE.") : body("") }; } };
+    const t = (await (await ext(key, "/texts", { job_id: j.id, cover: true }, ai)).json()) as { cover: string };
+    expect(n).toBe(2);
+    expect(prompts[1]).toMatch(/not in the applicant's resume.*plc/i);
+    expect(prompts[1]).toMatch(/excited/);
+    expect(t.cover).toBe(body(""));
+  });
+
   it("remembers Ani's answers (encrypted) and reuses them for similar questions", async () => {
     const key = await newKey();
     await ext(key, "/answers/save", { items: [{ question: "Describe a project you are most proud of", answer: "I built GRU, a job-search assistant." }] });

@@ -12,7 +12,7 @@ import { bestAnswer, jobIdFromUrl, questionNorm, type Saved } from "../lib/answe
 import { llmNeurons, releaseNeurons, reserveNeurons } from "../lib/aibudget.ts";
 import { sameCompany, titleNorm, titleSimilarity } from "../lib/dedupe.ts";
 import { decJson, decText, encText } from "../lib/enc.ts";
-import { checkGrounded, cliches } from "../lib/grounding.ts";
+import { aiPhrases, checkClaims, cliches } from "../lib/grounding.ts";
 import { nameFromResume } from "../lib/outreach.ts";
 import { log } from "../log/index.ts";
 import { activeResume, ensureScored } from "./jobs.ts";
@@ -223,7 +223,7 @@ extRoutes.post("/draft", async (c) => {
       const reasoning = model.includes("gemma-4") ? { chat_template_kwargs: { enable_thinking: false }, reasoning_effort: "none" } : {};
       const res = (await c.env.AI.run(model as never, { messages, max_tokens: 220, temperature: 0.4, ...reasoning } as never)) as { response?: unknown; choices?: { message?: { content?: unknown } }[] };
       const text = String(res.response ?? res.choices?.[0]?.message?.content ?? "").trim();
-      const ok = text.length > 30 && checkGrounded(text, `${resume.text}\n${job?.title ?? ""} ${job?.company ?? ""}\n${posting}\n${b.data.question}`).ok && cliches(text).length === 0;
+      const ok = text.length > 30 && checkClaims(text, resume.text, `${job?.title ?? ""} ${job?.company ?? ""}`, `${posting}\n${b.data.question}`).ok && cliches(text).length === 0 && aiPhrases(text).length === 0;
       if (!ok) { await releaseNeurons(db, "write", reserve, now); continue; }
       return c.json({ text });
     } catch {

@@ -48,3 +48,34 @@ export function cliches(text: string): string[] {
   const t = text.toLowerCase();
   return CLICHES.filter((c) => new RegExp(`(?<![a-z])${c.replace(/[-]/g, "[- ]")}(?![a-z])`).test(t));
 }
+
+const ABOUT_ME = /\b(?:I|I'm|I’m|I've|I’ve|I'd|I’d|I'll|I’ll|my|me|mine|myself)\b/;
+
+/**
+ * Like checkGrounded, but sentence by sentence: a sentence about Ani ("I…", "my…") may only use facts from his resume
+ * (plus the job title and company name it is addressed to); other sentences may also use the job ad and the company's own words.
+ * Stops "my experience with PLC programming" when only the job ad mentions PLCs.
+ */
+export function checkClaims(text: string, resume: string, addressee: string, context: string): Grounding {
+  const flagged = new Set<string>();
+  for (const s of text.split(/(?<=[.!?])\s+|\n+/)) {
+    if (!s.trim()) continue;
+    const g = checkGrounded(s, ABOUT_ME.test(s) ? `${resume}\n${addressee}` : `${resume}\n${addressee}\n${context}`);
+    for (const f of g.flagged) flagged.add(f);
+  }
+  return { ok: flagged.size === 0, flagged: [...flagged].slice(0, 10) };
+}
+
+/** Phrases that make writing sound machine-made or like a template. Flagged so the text is rewritten, never shown. */
+export const AI_PHRASES = [
+  "excited to apply", "i'm excited", "i am excited", "thrilled", "eager to", "utilize", "utilise", "great asset", "valuable asset", "an asset to",
+  "i'm confident", "i am confident", "confident that", "align with", "aligns with", "aligns well", "align well", "alignment", "solid foundation",
+  "demonstrated my ability", "demonstrates my ability", "i believe", "further explore", "explore how", "proven track record", "hit the ground running",
+  "make a meaningful", "contribute to the success", "keen interest", "passion", "passionate", "dynamic", "fast-paced", "cutting-edge", "seamless",
+  "leverage", "synergy", "spearhead", "furthermore", "additionally", "moreover", "in conclusion", "feel free to", "do not hesitate", "don't hesitate",
+  "i look forward to the opportunity", "skill set", "skillset", "results-driven", "detail-oriented", "team player", "wealth of", "honed",
+];
+export function aiPhrases(text: string): string[] {
+  const t = text.toLowerCase().replace(/’/g, "'");
+  return AI_PHRASES.filter((p) => t.includes(p));
+}
