@@ -103,3 +103,4 @@ describe("cover letters only claim what the resume shows, and sound human", () =
     assert.deepEqual(aiPhrases("At Manukora I built the pipeline agent, and it now runs every night."), []);
   });
 });
+

@@ -54,11 +54,11 @@ describe("GRU for Chrome", () => {
     const key = await newKey();
     await call("/api/resume-profiles", { json: { label: "r", text: RESUME }, cookie });
     const j = (await (await call("/api/jobs", { json: { title: "Graduate Software Engineer", company: "Kiwi Robotics", url: "https://example.com/k", description: "Requirements: TypeScript, Python and SQL. We build robots for farms in New Zealand and want graduates who ship." }, cookie })).json()) as { id: number };
-    const lying = { run: async () => ({ response: `Dear Hiring Team,\n\n${"I led 50 engineers at Google for ten years building Kubernetes. ".repeat(20)}\n\nKind regards,\nAni K` }) };
+    const lying = { run: async () => ({ response: `Dear Hiring Manager,\n\n${"I led 50 engineers at Google for ten years building Kubernetes. ".repeat(20)}\n\nKind regards,\nAni K` }) };
     const t = (await (await ext(key, "/texts", { job_id: j.id, cover: true }, lying)).json()) as { cover: string };
-    expect(t.cover).toMatch(/^Dear Hiring Team,/);
+    expect(t.cover).toMatch(/^Dear Hiring Manager,/);
     expect(t.cover).not.toMatch(/Google/);
-    expect(t.cover).toMatch(/Graduate Software Engineer role at Kiwi Robotics/);
+    expect(t.cover).toMatch(/Graduate Software Engineer position at Kiwi Robotics/);
     expect(t.cover).not.toMatch(/\[/); // no blanks to fill in
     expect(t.cover).toMatch(/Kind regards,\nAni K$/);
     const again = (await (await ext(key, "/texts", { job_id: j.id, cover: true }, { run: async () => { throw new Error("must not be called"); } })).json()) as { cover: string };
@@ -71,11 +71,11 @@ describe("GRU for Chrome", () => {
     await call("/api/resume-profiles", { json: { label: "r", text: RESUME }, cookie });
     const j = (await (await call("/api/jobs", { json: { title: "Junior Automation Engineer", company: "MAF NZ", url: "https://example.com/m", description: "MAF NZ flies medical and community flights. Requirements: TypeScript, Python and SQL. You will automate our scheduling tools." }, cookie })).json()) as { id: number };
     const para = "I built GRU, a job-search assistant on Cloudflare Workers with TypeScript and D1, and trained a PyTorch image classifier reaching 92% accuracy. ";
-    const letter = `Dear Hiring Team,
+    const letter = `Dear Hiring Manager,
 
 I'm applying for the Junior Automation Engineer role at MAF NZ. MAF NZ flies medical and community flights, and automating your scheduling tools is work I'd be proud of.
 
-${para.repeat(5)}
+${para.repeat(8)}
 
 You ask for TypeScript, Python and SQL, all of which I use.
 
@@ -84,7 +84,7 @@ I'd welcome a conversation. Thank you for your time.
 Kind regards,
 Ani K`;
     const t = (await (await ext(key, "/texts", { job_id: j.id, cover: true }, { run: async () => ({ response: letter }) })).json()) as { cover: string };
-    expect(t.cover).toBe(letter);
+    expect(t.cover).toBe(letter.replace(/[ \t]+\n/g, "\n").trim());
   });
 
   it("sends a letter that claims job-ad skills back to be fixed, and keeps only the honest rewrite", async () => {
@@ -92,11 +92,11 @@ Ani K`;
     await call("/api/resume-profiles", { json: { label: "r", text: RESUME }, cookie });
     const j = (await (await call("/api/jobs", { json: { title: "Junior Automation Engineer", company: "MAF NZ", url: "https://example.com/p", description: "MAF NZ builds grading and packaging lines. You will do PLC programming and improve OEE using TypeScript and SQL tools for our plants." }, cookie })).json()) as { id: number };
     const para = "I built GRU, a job-search assistant on Cloudflare Workers with TypeScript and D1, and trained a PyTorch image classifier reaching 92% accuracy. ";
-    const body = (extra: string) => `Dear Hiring Team,
+    const body = (extra: string) => `Dear Hiring Manager,
 
 I'm applying for the Junior Automation Engineer role at MAF NZ. MAF NZ builds grading and packaging lines, and that kind of hands-on engineering appeals to me.
 
-${para.repeat(6)}${extra}
+${para.repeat(9)}${extra}
 
 I'd welcome a conversation. Thank you for your time.
 
@@ -109,7 +109,7 @@ Ani K`;
     expect(n).toBe(2);
     expect(prompts[1]).toMatch(/not in the applicant's resume.*plc/i);
     expect(prompts[1]).toMatch(/excited/);
-    expect(t.cover).toBe(body(""));
+    expect(t.cover).toBe(body("").replace(/[ \t]+\n/g, "\n").trim());
   });
 
   it("remembers Ani's answers (encrypted) and reuses them for similar questions", async () => {

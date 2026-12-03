@@ -52,3 +52,14 @@ describe("cron tick", () => {
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM login_attempts").first()).toEqual({ n: 0 });
   });
 });
+
+describe("AI usage counters", () => {
+  it("cleanup keeps today's and yesterday's counters and drops older ones", async () => {
+    const day = (d: number) => new Date((T0 - d * 86400) * 1000).toISOString().slice(0, 10);
+    await env.DB.batch([0, 1, 5].map((d) => env.DB.prepare("INSERT INTO kv (k, v) VALUES (?, '10')").bind(`ai:write:${day(d)}`)));
+    await runTick(testEnv(), T0, offline);
+    const keys = (await env.DB.prepare("SELECT k FROM kv WHERE k LIKE 'ai:%' ORDER BY k").all<{ k: string }>()).results.map((r) => r.k);
+    expect(keys).toEqual([`ai:write:${day(1)}`, `ai:write:${day(0)}`]);
+    await env.DB.prepare("DELETE FROM kv WHERE k LIKE 'ai:%'").run();
+  });
+});

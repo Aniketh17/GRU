@@ -24,13 +24,17 @@ export interface TailorAnalysis {
 /** Resume lines that read like bullets or accomplishments. */
 export function resumeBullets(resume: string): string[] {
   const lines: string[] = [];
+  let gap = true; // a blank line ends whatever came before it
   for (const raw of resume.split(/\r?\n/)) {
     const bullet = /^[\s]*[-*•·▪●–]/.test(raw);
     const l = raw.replace(/^[\s\-*•·▪●–]+/, "").replace(/\s+/g, " ").trim();
-    if (!l) continue;
-    const prev = lines[lines.length - 1];
+    if (!l) { gap = true; continue; }
+    const label = /^[A-Z][A-Za-z &/]{1,30}:/.test(l); // "Skills: …", "Projects:" start something new
+    const prev = gap || label ? undefined : lines[lines.length - 1];
+    gap = false;
     // A wrapped line: no bullet of its own, starts in lower case, and the line before did not end a sentence.
-    if (prev !== undefined && !bullet && /^[a-z(0-9]/.test(l) && !/[.!?:]$/.test(prev)) lines[lines.length - 1] = `${prev} ${l}`;
+    const continues = /^[a-z(0-9]/.test(l) || (prev !== undefined && prev.length >= 60 && !/[,;:]$/.test(prev));
+    if (prev !== undefined && !bullet && continues && !/[.!?:]$/.test(prev)) lines[lines.length - 1] = `${prev} ${l}`;
     else lines.push(l);
   }
   // Achievements are sentences about what you did: not contact lines, skills lists, education or section headings.

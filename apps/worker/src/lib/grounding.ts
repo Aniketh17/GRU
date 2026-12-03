@@ -49,7 +49,7 @@ export function cliches(text: string): string[] {
   return CLICHES.filter((c) => new RegExp(`(?<![a-z])${c.replace(/[-]/g, "[- ]")}(?![a-z])`).test(t));
 }
 
-const ABOUT_ME = /\b(?:I|I'm|I’m|I've|I’ve|I'd|I’d|I'll|I’ll|my|me|mine|myself)\b/;
+const ABOUT_ME = /\b(?:I|I'm|I’m|I've|I’ve|I'd|I’d|I'll|I’ll|my|me|mine|myself)\b/i; // "My experience…" is about Ani too
 
 /**
  * Like checkGrounded, but sentence by sentence: a sentence about Ani ("I…", "my…") may only use facts from his resume

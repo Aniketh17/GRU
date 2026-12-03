@@ -142,10 +142,11 @@ extRoutes.post("/texts", async (c) => {
   const db = c.get("db");
   const now = nowSec();
   let cover: string | null = null;
+  let coverNote: string[] | null = null;
   let answers: Answers | null = null;
   if (b.data.cover) {
     const r = await generateCover(c.env, db, b.data.job_id, now);
-    if ("cover" in r) cover = r.cover.text;
+    if ("cover" in r) { cover = r.cover.text; coverNote = r.cover.source === "template" ? r.cover.why_template ?? null : null; }
   }
   if (b.data.why) {
     const resume = await activeResume(c.env, db);
@@ -161,7 +162,7 @@ extRoutes.post("/texts", async (c) => {
       }
     }
   }
-  return c.json({ cover, why_role: answers?.why_role ?? null, why_company: answers?.why_company ?? null });
+  return c.json({ cover, cover_note: coverNote, why_role: answers?.why_role ?? null, why_company: answers?.why_company ?? null });
 });
 
 // ---------------------------------------------------------------- answer memory

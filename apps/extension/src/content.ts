@@ -318,10 +318,16 @@ function open(): void {
   void render(root);
 }
 
+let fabBusy = false; // the first check and the page watcher can run at the same moment: only one may add the button
 async function fab(): Promise<void> {
-  if (window.top !== window || document.getElementById("gru-fab-host")) return;
+  if (fabBusy || window.top !== window || document.getElementById("gru-fab-host")) return;
   if (!alive()) return;
+  fabBusy = true;
+  try { await addFab(); } finally { fabBusy = false; }
+}
+async function addFab(): Promise<void> {
   const store = await stored(["seek"]);
+  if (document.getElementById("gru-fab-host")) return;
   if (siteAllowed(location.hostname, store.seek !== false) !== "ok") return;
   // Only where there is a form worth filling (or a job ad that can be added).
   const formish = document.querySelectorAll("input:not([type=hidden]), textarea").length >= 2 || /\/job\//.test(location.pathname);
