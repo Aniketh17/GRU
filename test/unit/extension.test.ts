@@ -73,3 +73,22 @@ describe("answer memory and job links", () => {
     assert.equal(jobIdFromUrl("https://nab.wd3.myworkdayjobs.com/bnz_careers/job/Auckland/Data-Engineer_JR122830/apply"), "/job/Auckland/Data-Engineer_JR122830");
   });
 });
+
+import { adUrlFor, readAd } from "../../apps/extension/src/adpage.ts";
+describe("adding a job from its application form", () => {
+  it("finds the job ad behind a form", () => {
+    assert.equal(adUrlFor("https://www.seek.co.nz/job/81234567/apply"), "https://www.seek.co.nz/job/81234567");
+    assert.equal(adUrlFor("https://www.seek.co.nz/job/81234567/apply/role-requirements?x=1"), "https://www.seek.co.nz/job/81234567");
+    assert.equal(adUrlFor("https://www.seek.co.nz/job/81234567"), null);
+    assert.equal(adUrlFor("https://jobs.lever.co/acme/abc-123/apply"), "https://jobs.lever.co/acme/abc-123");
+    assert.equal(adUrlFor("https://acme.co.nz/careers"), null);
+  });
+  it("reads title, company and posting from a Seek ad page", () => {
+    const html = '<html><head><meta property="og:title" content="Graduate Data Analyst Job in Auckland - SEEK"></head><body><h1 data-automation="job-detail-title">Graduate Data Analyst</h1><span data-automation="advertiser-name">Kiwi Co</span><div data-automation="jobAdDetails"><p>We need a graduate analyst.</p><ul><li>Python &amp; SQL</li></ul></div><script>var x=1</script></body></html>';
+    const a = readAd(html);
+    assert.equal(a.title, "Graduate Data Analyst");
+    assert.equal(a.company, "Kiwi Co");
+    assert.match(a.text, /We need a graduate analyst\.\nPython & SQL/);
+    assert.doesNotMatch(a.text, /var x/);
+  });
+});

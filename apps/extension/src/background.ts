@@ -1,5 +1,9 @@
 // GRU for Chrome, background worker: holds the connection key, talks to GRU, and runs scan/fill in every frame of the tab.
+import { adUrlFor, readAd } from "./adpage.ts";
 import { buildValues, type Fill, type Profile, type ScanField, type Texts } from "./fields.ts";
+
+/** Bumped when the panel and this worker must change together: the panel asks for a reload when they differ. */
+const VERSION = 3;
 
 declare const __GRU_ORIGIN__: string;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -75,7 +79,7 @@ async function fillTab(tabId: number, jobId: number | null) {
     unsure += r?.result.unsure ?? 0;
   }
   const skipped = all.filter((f) => !f.key && f.empty && f.label && f.label.length < 80 && f.kind !== "text").map((f) => f.label);
-  return { filled, unsure, cover: Boolean(texts.cover) && needCover, coverNeedsJob: needCover && !jobId, questions: unanswered, skipped: [...new Set(skipped)] };
+  return { v: VERSION, filled, unsure, cover: Boolean(texts.cover) && needCover, coverNeedsJob: needCover && !jobId, questions: unanswered, skipped: [...new Set(skipped)] };
 }
 
 chrome.runtime.onMessage.addListener((m: Record<string, unknown>, sender: { tab?: { id?: number } }, reply: (r: unknown) => void) => {
@@ -85,7 +89,18 @@ chrome.runtime.onMessage.addListener((m: Record<string, unknown>, sender: { tab?
       case "options": chrome.runtime.openOptionsPage(); return reply({});
       case "match": return reply(await api("POST", "/match", m.page));
       case "addJob": {
-        const pg = m.page as { url: string; title: string; heading: string; site: string; text: string };
+        let pg = m.page as { url: string; title: string; heading: string; site: string; text: string };
+        // On an application form, read the job ad behind it instead (the form is not the posting).
+        const ad = adUrlFor(pg.url);
+        if (ad) {
+          try {
+            const res = await fetch(ad, { credentials: "include", headers: { Accept: "text/html" } });
+            if (res.ok) {
+              const a = readAd(await res.text());
+              if (a.text.length >= 200) pg = { url: ad, title: a.title ?? pg.title, heading: a.title ?? pg.heading, site: a.company ?? pg.site, text: a.text };
+            }
+          } catch { /* keep the form page */ }
+        }
         const title = (pg.heading || pg.title.split(/\s[|–-]\s/)[0] || "Job").slice(0, 200);
         return reply(await api("POST", "/job", { url: pg.url, title, ...(pg.site ? { company: pg.site.slice(0, 160) } : {}), text: pg.text }));
       }

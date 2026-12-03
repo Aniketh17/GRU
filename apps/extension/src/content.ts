@@ -258,10 +258,11 @@ async function render(root: ShadowRoot): Promise<void> {
     const fillBtn = el("button", { class: "pr" }, "Fill this form");
     fillBtn.onclick = async () => {
       fillBtn.disabled = true; fillBtn.textContent = "Filling…";
-      const r = await send<{ filled: number; unsure: number; cover: boolean; coverNeedsJob: boolean; questions: { frameId: number; fid: string; label: string }[]; skipped: string[] }>({ type: "fill", jobId: job?.id ?? null });
+      const r = await send<{ v?: number; filled: number; unsure: number; cover: boolean; coverNeedsJob: boolean; questions: { frameId: number; fid: string; label: string }[]; skipped: string[] }>({ type: "fill", jobId: job?.id ?? null });
       fillBtn.disabled = false; fillBtn.textContent = "Fill again";
       out.replaceChildren();
       if (r.error) { out.append(el("p", {}, `Couldn’t fill: ${r.error}.`)); return; }
+      if ((r.v ?? 0) < 3) { out.append(el("p", {}, "GRU was updated: open chrome://extensions, click the reload arrow on GRU for Chrome, then refresh this page.")); return; }
       out.append(el("p", {}, `Filled ${r.filled} field${r.filled === 1 ? "" : "s"}${r.unsure ? ` (${r.unsure} to check, outlined amber)` : ""}${r.cover ? ", including the cover letter" : ""}. Upload your resume, check everything, then submit.`));
       if (r.coverNeedsJob) out.append(el("p", {}, "This form has a cover letter, but GRU needs the job first to write it: open the job ad, click “Add this job to GRU”, then come back and fill again."));
       if (r.filled === 0 && !r.coverNeedsJob) out.append(el("p", { class: "m" }, "Nothing on this step matched what GRU knows. On multi-step forms (like Seek), press Continue and click Fill again on each step."));

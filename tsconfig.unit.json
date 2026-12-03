@@ -21,6 +21,7 @@
     "apps/web/src/lib/tailor.ts",
     "apps/web/src/lib/latex.ts",
     "apps/extension/src/fields.ts",
+    "apps/extension/src/adpage.ts",
     "apps/web/src/lib/theme-core.ts",
     "test/fixtures/**/*.ts"
   ]
