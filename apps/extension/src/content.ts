@@ -287,6 +287,20 @@ async function fab(): Promise<void> {
   document.documentElement.append(h);
 }
 
+/**
+ * Seek, Workday and most hiring systems are single-page apps: moving from a job ad to its form changes the page without reloading
+ * it, and the form is drawn after the page loads. Look again whenever the address or the page changes (at most once a second).
+ */
+function watchPage(): void {
+  if (window.top !== window) return;
+  let last = location.href;
+  let timer = 0;
+  const check = () => { timer = 0; if (!document.getElementById("gru-fab-host")) void fab(); };
+  const soon = () => { if (!timer) timer = window.setTimeout(check, 800); };
+  new MutationObserver(soon).observe(document.documentElement, { childList: true, subtree: true });
+  window.setInterval(() => { if (location.href !== last) { last = location.href; soon(); } }, 1000);
+}
+
 if (!g.__gru) {
   g.__gru = true;
   g.__gruScan = scan;
@@ -296,5 +310,6 @@ if (!g.__gru) {
   try {
     chrome.runtime.onMessage.addListener((m) => { if (m?.type === "open") open(); });
     void fab();
+    watchPage();
   } catch { /* outside the extension (tests): helpers only */ }
 }
