@@ -21,7 +21,7 @@ export const ATS_DOMAINS = [
   "pageuppeople.com", "jobadder.com", "livehire.com", "snaphire.com", "recruitee.com", "breezy.hr", "applynow.net.au",
 ];
 export const BOARD_DOMAINS = [
-  "seek.co.nz", "seek.com.au", "indeed.com", "linkedin.com", "employmenthero.com", "trademe.co.nz", "jora.com",
+  "seek.co.nz", "seek.com", "seek.com.au", "indeed.com", "linkedin.com", "employmenthero.com", "trademe.co.nz", "jora.com",
   "glassdoor.com", "talent.com", "ziprecruiter.com", "workingin.com",
 ];
 export const ASSESSMENT_DOMAINS = ["hackerrank.com", "codility.com", "hirevue.com", "testgorilla.com", "pymetrics.ai", "codesignal.com"];

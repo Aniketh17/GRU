@@ -6,7 +6,7 @@ export function adUrlFor(url: string): string | null {
   let u: URL;
   try { u = new URL(url); } catch { return null; }
   const seek = /^\/job\/(\d{5,})(?:\/|$)/.exec(u.pathname);
-  if (/(^|\.)seek\.co\.nz$/i.test(u.hostname) && seek) return u.pathname === `/job/${seek[1]}` ? null : `https://${u.hostname}/job/${seek[1]}`;
+  if (/(^|\.)seek\.(?:co\.nz|com)$/i.test(u.hostname) && seek) return u.pathname === `/job/${seek[1]}` ? null : `https://${u.hostname}/job/${seek[1]}`;
   const stripped = u.pathname.replace(/\/(apply|application|applyManually|autofillWithResume)(?:\/.*)?$/i, "");
   return stripped !== u.pathname ? `${u.origin}${stripped}` : null;
 }

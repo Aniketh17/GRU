@@ -122,7 +122,7 @@ extRoutes.post("/job", async (c) => {
   if (dup) return c.json({ job: await presentJob(c, dup.id) });
   const company = b.data.company?.trim() || null;
   const host = new URL(url).hostname;
-  const source = /seek\.co\.nz$/.test(host) ? "seek" : "manual";
+  const source = /(^|\.)seek\.(?:co\.nz|com)$/.test(host) ? "seek" : "manual"; // Seek NZ is now nz.seek.com
   const ins = await db.first<{ id: number }>(
     `INSERT INTO jobs (source, source_domain, external_id, canonical_url, title, title_norm, company, company_norm, status, first_seen_at, last_seen_at, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?, ?) RETURNING id`,

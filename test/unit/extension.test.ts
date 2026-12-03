@@ -92,3 +92,12 @@ describe("adding a job from its application form", () => {
     assert.doesNotMatch(a.text, /var x/);
   });
 });
+
+describe("Seek's new address", () => {
+  it("treats nz.seek.com like seek.co.nz", () => {
+    assert.equal(siteAllowed("nz.seek.com", false), "seek_off");
+    assert.equal(siteAllowed("nz.seek.com", true), "ok");
+    assert.equal(adUrlFor("https://nz.seek.com/job/96042584/apply?sol=abc"), "https://nz.seek.com/job/96042584");
+    assert.equal(jobIdFromUrl("https://nz.seek.com/job/96042584/apply?sol=abc"), "96042584");
+  });
+});

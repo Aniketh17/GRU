@@ -133,8 +133,11 @@ export function pickOption(options: string[], value: string): number {
 }
 
 /** LinkedIn: never. Seek: only when the switch is on (default on). */
+/** Seek New Zealand: seek.co.nz and, since Seek's move, nz.seek.com. */
+export const isSeek = (host: string): boolean => /(^|\.)seek\.(?:co\.nz|com)$/i.test(host);
+
 export function siteAllowed(host: string, seekOn: boolean): "ok" | "linkedin" | "seek_off" {
   if (/(^|\.)linkedin\.com$/i.test(host)) return "linkedin";
-  if (/(^|\.)seek\.co\.nz$/i.test(host) && !seekOn) return "seek_off";
+  if (isSeek(host) && !seekOn) return "seek_off";
   return "ok";
 }

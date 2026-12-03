@@ -41,7 +41,7 @@ describe("GRU for Chrome", () => {
     await env.DB.prepare("INSERT INTO jobs (source, external_id, canonical_url, title, company, company_norm, status, first_seen_at, last_seen_at, created_at, updated_at) VALUES ('greenhouse', '7654321', 'https://job-boards.greenhouse.io/acme/jobs/7654321', 'Graduate Engineer', 'Acme', 'acme', 'new', 1, 1, 1, 1)").run();
     const m = (await (await ext(key, "/match", { url: "https://job-boards.greenhouse.io/acme/jobs/7654321/apply?utm=x" })).json()) as { job: { title: string; id: number } };
     expect(m.job.title).toBe("Graduate Engineer");
-    const none = (await (await ext(key, "/match", { url: "https://www.seek.co.nz/job/81234567/apply", title: "Data Analyst Job in Auckland - SEEK" })).json()) as { job: unknown };
+    const none = (await (await ext(key, "/match", { url: "https://nz.seek.com/job/81234567/apply", title: "Data Analyst Job in Auckland - SEEK" })).json()) as { job: unknown };
     expect(none.job).toBeNull();
     const add = (await (await ext(key, "/job", { url: "https://www.seek.co.nz/job/81234567", title: "Graduate Data Analyst", company: "Kiwi Co", text: "We need a graduate analyst. Requirements: Python, SQL and TypeScript. ".repeat(5) })).json()) as { job: { id: number; score: number | null } };
     expect(add.job.score).not.toBeNull(); // scored straight away from the page text

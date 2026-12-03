@@ -1,6 +1,6 @@
 // GRU for Chrome, on the page: finds the form's fields, fills the ones GRU can answer, and shows the panel (top frame only).
 // It never clicks Submit and never touches file uploads. Every filled field is outlined so Ani can check it.
-import { classify, pickOption, siteAllowed, type FieldDesc, type Fill, type Kind, type ScanField } from "./fields.ts";
+import { classify, isSeek, pickOption, siteAllowed, type FieldDesc, type Fill, type Kind, type ScanField } from "./fields.ts";
 
 type G = typeof globalThis & { __gru?: boolean; __gruScan?: () => ScanField[]; __gruFill?: (v: [string, Fill][]) => Promise<Report>; __gruCollect?: () => { label: string; value: string }[]; __gruOpen?: () => void };
 const g = globalThis as G;
@@ -186,7 +186,17 @@ export function collect(): { label: string; value: string }[] {
 declare const chrome: { runtime: { sendMessage: (m: unknown) => Promise<unknown>; onMessage: { addListener: (f: (m: { type: string }) => void) => void }; openOptionsPage?: () => void }; storage: { local: { get: (k: string[]) => Promise<Record<string, unknown>>; set: (v: Record<string, unknown>) => Promise<void> } } };
 
 interface JobInfo { id: number; title: string; company: string | null; status: string; verdict: string | null; verdict_reason: string | null; score: number | null }
-const send = <T>(m: Record<string, unknown>) => chrome.runtime.sendMessage(m) as Promise<T & { error?: string }>;
+/** False after the extension is reloaded or updated: this copy of GRU on the page can no longer reach Chrome. */
+const alive = (): boolean => { try { return Boolean((chrome.runtime as { id?: string }).id); } catch { return false; } };
+const STALE = "GRU was updated. Refresh this page to use the new version.";
+async function send<T>(m: Record<string, unknown>): Promise<T & { error?: string }> {
+  if (!alive()) return { error: STALE } as T & { error: string };
+  try { return (await chrome.runtime.sendMessage(m)) as T & { error?: string }; } catch { return { error: STALE } as T & { error: string }; }
+}
+async function stored(keys: string[]): Promise<Record<string, unknown>> {
+  if (!alive()) return {};
+  try { return await chrome.storage.local.get(keys); } catch { return {}; }
+}
 
 function pageInfo() {
   const q = (s: string) => document.querySelector(s);
@@ -221,7 +231,8 @@ async function render(root: ShadowRoot): Promise<void> {
   const close = el("button", { class: "x", "aria-label": "Close GRU" }, "×");
   close.onclick = () => { host?.remove(); host = null; };
   box.append(el("div", { class: "h" }, el("b", {}, "GRU"), close));
-  const store = await chrome.storage.local.get(["seek", "key"]);
+  if (!alive()) { box.append(el("p", {}, STALE)); return; }
+  const store = await stored(["seek", "key"]);
   const seekOn = store.seek !== false;
   const allowed = siteAllowed(location.hostname, seekOn);
   if (allowed === "linkedin") { box.append(el("p", {}, "GRU doesn’t run on LinkedIn (its rules forbid tools that fill its forms). Fill this one yourself.")); return; }
@@ -289,10 +300,10 @@ async function render(root: ShadowRoot): Promise<void> {
     if (!job) applied.disabled = true;
     box.append(el("div", { class: "row" }, fillBtn, remember, applied), out);
   }
-  if (/(^|\.)seek\.co\.nz$/i.test(location.hostname)) {
+  if (isSeek(location.hostname)) {
     const cb = el("input", { type: "checkbox", id: "gru-seek" }) as HTMLInputElement;
     cb.checked = seekOn;
-    cb.onchange = async () => { await chrome.storage.local.set({ seek: cb.checked }); void render(root); };
+    cb.onchange = async () => { if (alive()) await chrome.storage.local.set({ seek: cb.checked }).catch(() => undefined); void render(root); };
     box.append(el("label", { class: "sw", for: "gru-seek" }, cb, "Use GRU on Seek"));
   }
 }
@@ -309,7 +320,8 @@ function open(): void {
 
 async function fab(): Promise<void> {
   if (window.top !== window || document.getElementById("gru-fab-host")) return;
-  const store = await chrome.storage.local.get(["seek"]);
+  if (!alive()) return;
+  const store = await stored(["seek"]);
   if (siteAllowed(location.hostname, store.seek !== false) !== "ok") return;
   // Only where there is a form worth filling (or a job ad that can be added).
   const formish = document.querySelectorAll("input:not([type=hidden]), textarea").length >= 2 || /\/job\//.test(location.pathname);
@@ -330,7 +342,7 @@ function watchPage(): void {
   if (window.top !== window) return;
   let last = location.href;
   let timer = 0;
-  const check = () => { timer = 0; if (!document.getElementById("gru-fab-host")) void fab(); };
+  const check = () => { timer = 0; if (alive() && !document.getElementById("gru-fab-host")) void fab().catch(() => undefined); };
   const soon = () => { if (!timer) timer = window.setTimeout(check, 800); };
   new MutationObserver(soon).observe(document.documentElement, { childList: true, subtree: true });
   window.setInterval(() => { if (location.href !== last) { last = location.href; soon(); } }, 1000);

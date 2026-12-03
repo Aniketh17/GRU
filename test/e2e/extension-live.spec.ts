@@ -16,10 +16,10 @@ test("the GRU button appears on Seek after moving to the application form withou
   const ext = path.resolve("apps/extension/dist");
   const ctx = await chromium.launchPersistentContext("", { channel: "chromium", headless: true, args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] });
   try {
-    await ctx.route("https://www.seek.co.nz/**", (r) => r.fulfill({ status: 200, contentType: "text/html", body: PAGE }));
+    await ctx.route("https://nz.seek.com/**", (r) => r.fulfill({ status: 200, contentType: "text/html", body: PAGE }));
     const sw = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent("serviceworker"));
     const page = await ctx.newPage();
-    await page.goto("https://www.seek.co.nz/graduate-jobs");
+    await page.goto("https://nz.seek.com/graduate-jobs");
     await expect(page.locator("#gru-fab-host")).toHaveCount(0); // nothing to fill yet
     await page.locator("#apply").click(); // same page, new address, form drawn now
     await expect(page.locator("#gru-fab-host")).toHaveCount(1, { timeout: 5000 });

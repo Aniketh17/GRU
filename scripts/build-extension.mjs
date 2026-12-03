@@ -9,7 +9,7 @@ export const HOSTS = [
   "*://*.myworkdayjobs.com/*", "*://*.myworkdaysite.com/*", "*://*.snaphire.com/*", "*://*.pageuppeople.com/*", "*://*.jobadder.com/*",
   "*://*.successfactors.com/*", "*://*.successfactors.eu/*", "*://*.sapsf.com/*", "*://*.teamtailor.com/*", "*://*.bamboohr.com/*",
   "*://*.elmotalent.com.au/*", "*://*.livehire.com/*", "*://*.applynow.net.au/*", "*://*.recruitee.com/*", "*://*.breezy.hr/*",
-  "*://*.jobvite.com/*", "*://*.icims.com/*", "*://*.taleo.net/*", "*://*.seek.co.nz/*",
+  "*://*.jobvite.com/*", "*://*.icims.com/*", "*://*.taleo.net/*", "*://*.seek.co.nz/*", "*://*.seek.com/*",
 ];
 const out = process.env.EXT_OUT ?? "apps/extension/dist";
 rmSync(out, { recursive: true, force: true });
