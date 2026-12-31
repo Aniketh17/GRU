@@ -41,7 +41,7 @@ export function InboxPage() {
 
   return (
     <>
-      <PageHeader title="Inbox" subtitle="GRU sorts your job email. Anything it isn’t sure about waits here for you." />
+      <PageHeader title="Inbox" subtitle="Only what needs your decision. GRU files the rest." />
       <Segmented label="Inbox sections" value={tab} onChange={setTab} items={[{ key: "needs", label: "Needs you", count: entries.length }, { key: "done", label: "Done for you" }, { key: "blocked", label: "Blocked", count: blocked.length }]} />
       {tab === "done" ? <DoneForYou muse={muse.data} loading={muse.isPending} onRetry={() => muse.refetch()} />
         : tab === "blocked" ? <Blocked domains={blocked} />
@@ -267,6 +267,7 @@ function DoneForYou({ muse, loading, onRetry }: { muse: MuseData | undefined; lo
         {muse.connected ? `Muse helps with research. It last checked ${formatAgo(muse.last_seen)}.` : <>Muse isn’t connected, so research is off. <Link to="/settings#s-muse" className="font-semibold text-white">Connect it in Settings</Link></>}
       </Hero>
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_310px]">
+        <div className="flex min-w-0 flex-col gap-6">
         <Card>
           <SectionTitle aside={<span className="text-muted">Last two weeks</span>}>What happened</SectionTitle>
           <div className="px-5 pb-3 sm:px-6">
@@ -279,6 +280,8 @@ function DoneForYou({ muse, loading, onRetry }: { muse: MuseData | undefined; lo
             ) : null)}
           </div>
         </Card>
+        <Filed />
+        </div>
         <div className="flex flex-col gap-6">
           <Card className="p-6">
             <h2 className="h-sec m-0 mb-3">Being looked into</h2>
@@ -295,6 +298,33 @@ function DoneForYou({ muse, loading, onRetry }: { muse: MuseData | undefined; lo
         </div>
       </div>
     </>
+  );
+}
+
+/** Job-site mail that isn't about an application: out of the way, but never lost without Ani being able to check. */
+function Filed() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const q = useQuery({ queryKey: ["inboxFiled"], queryFn: api.inboxFiled });
+  const keep = useMutation({
+    mutationFn: api.inboxKeep,
+    onSuccess: () => { for (const k of ["inboxFiled", "inbox", "inboxCount"]) void qc.invalidateQueries({ queryKey: [k] }); toast({ text: "Moved to Needs you" }); },
+    onError: () => toast({ text: "Couldn’t move that. Try again." }),
+  });
+  if (!q.data || q.data.total === 0) return null;
+  const { items, total } = q.data;
+  return (
+    <Card>
+      <SectionTitle aside={<Button size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide" : "Show"}</Button>}>{`Filed out of your way, ${total}`}</SectionTitle>
+      <p className="m-0 px-5 pb-5 text-muted sm:px-6">Connection requests, newsletters and other job-site mail that isn’t about an application. Kept for 30 days.</p>
+      {open && (
+        <div className="px-5 pb-3 sm:px-6">
+          {items.map((m) => <Row key={`${m.account_id}:${m.gmail_id}`} title={m.subject ?? "Subject not kept"} note={`${senderName(m.from) ?? m.domain ?? "Unknown sender"}, ${formatRelative(m.at).toLowerCase()}`} action={<Button size="sm" disabled={keep.isPending} onClick={() => keep.mutate({ account_id: m.account_id, gmail_id: m.gmail_id })}>Move to inbox</Button>} />)}
+          {total > items.length && <p className="m-0 border-t border-line py-4 text-muted">These are the newest {items.length}. The rest are in Gmail.</p>}
+        </div>
+      )}
+    </Card>
   );
 }
 

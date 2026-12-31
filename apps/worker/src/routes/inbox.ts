@@ -47,6 +47,32 @@ inboxRoutes.get("/", async (c) => {
   return c.json({ items, blocked: rules.map((r) => r.domain), applications: apps, classes: CLASSES });
 });
 
+/** Job-board mail that says nothing about an application (connection requests, newsletters). Kept 30 days so a mistake can be put right. */
+inboxRoutes.get("/filed", async (c) => {
+  const db = c.get("db");
+  const since = nowSec() - INBOX_RETENTION_SECONDS;
+  const [rows, total] = await Promise.all([
+    db.all<Row>("SELECT account_id, gmail_id, internal_date, from_domain, subject_enc, from_enc FROM emails_seen WHERE disposition = 'filed' AND ignored = 0 AND internal_date >= ? ORDER BY internal_date DESC LIMIT 50", since),
+    db.first<{ n: number }>("SELECT COUNT(*) AS n FROM emails_seen WHERE disposition = 'filed' AND ignored = 0 AND internal_date >= ?", since),
+  ]);
+  const items = await Promise.all(rows.map(async (r) => ({
+    account_id: r.account_id, gmail_id: r.gmail_id, at: r.internal_date, domain: r.from_domain,
+    subject: await decText(c.env, "emails_seen", "subject_enc", `${r.account_id}:${r.gmail_id}`, r.subject_enc),
+    from: await decText(c.env, "emails_seen", "from_enc", `${r.account_id}:${r.gmail_id}`, r.from_enc),
+  })));
+  return c.json({ items, total: total?.n ?? 0 });
+});
+
+const Keep = z.object({ account_id: z.number().int().positive(), gmail_id: z.string().regex(/^[A-Za-z0-9_-]{6,64}$/) });
+
+/** "Move to inbox": this one matters after all. */
+inboxRoutes.post("/keep", async (c) => {
+  const b = Keep.safeParse(await safeJson(c.req));
+  if (!b.success) return c.json({ error: "bad_request" }, 400);
+  const r = await c.get("db").run("UPDATE emails_seen SET disposition = 'candidate', body_checked = 1, rule_id = 'kept' WHERE account_id = ? AND gmail_id = ? AND disposition = 'filed' AND ignored = 0", b.data.account_id, b.data.gmail_id);
+  return r.meta.changes ? c.json({ ok: true }) : c.json({ error: "not_found" }, 404);
+});
+
 const Classify = z.object({
   account_id: z.number().int().positive(),
   gmail_id: z.string().regex(/^[A-Za-z0-9_-]{6,64}$/),
@@ -116,7 +142,7 @@ inboxRoutes.post("/ignore", async (c) => {
   if (b.data.block_sender && row.from_domain) {
     stmts.push(
       db.stmt("INSERT INTO sender_rules (domain, action, created_at) VALUES (?, 'ignore', ?) ON CONFLICT(domain) DO NOTHING", row.from_domain, nowSec()),
-      db.stmt("UPDATE emails_seen SET ignored = 1, disposition = 'ignored', subject_enc = NULL, from_enc = NULL WHERE from_domain = ? AND disposition = 'candidate' AND app_id IS NULL", row.from_domain),
+      db.stmt("UPDATE emails_seen SET ignored = 1, disposition = 'ignored', subject_enc = NULL, from_enc = NULL WHERE from_domain = ? AND disposition IN ('candidate','filed') AND app_id IS NULL", row.from_domain),
     );
   }
   await db.batch(stmts);

@@ -147,6 +147,66 @@ describe("job alerts become vacancies", () => {
   });
 });
 
+describe("only what matters reaches the inbox (D-081)", () => {
+  const seedBoard = (id: string, domain: string, disposition = "candidate", cls = "other") =>
+    env.DB.prepare("INSERT INTO emails_seen (account_id, gmail_id, thread_id, internal_date, from_domain, class, disposition, enriched) SELECT id, ?, ?, ?, ?, ?, ?, 1 FROM mail_accounts").bind(id, `t_${id}`, now - 3600, domain, cls, disposition).run();
+  const count = async () => ((await (await call("/api/inbox/count", { cookie })).json()) as { count: number }).count;
+
+  it("files connection requests and newsletters, and lets Ani move one back for good", async () => {
+    await seedBoard("m_connect", "linkedin.com");
+    await seedBoard("m_news01", "linkedin.com");
+    const msgs = [
+      { id: "m_connect", from: "Sam Example <invitations@linkedin.com>", subject: "Sam wants to connect", text: "Sam Example would like to join your professional network. Accept or ignore the invitation whenever suits you." },
+      { id: "m_news01", from: "Weekly Reads <newsletters-noreply@linkedin.com>", subject: "Five habits of calm teams", text: "This week: five habits of calm teams, and why quiet mornings help people think clearly." },
+    ];
+    await run(msgs);
+    expect(await count()).toBe(0);
+    const filed = (await (await call("/api/inbox/filed", { cookie })).json()) as { total: number; items: { gmail_id: string; account_id: number }[] };
+    expect(filed.total).toBe(2);
+    const one = filed.items.find((x) => x.gmail_id === "m_connect")!;
+    expect((await call("/api/inbox/keep", { json: { account_id: one.account_id, gmail_id: one.gmail_id }, cookie })).status).toBe(200);
+    expect(await count()).toBe(1);
+    await env.DB.prepare("UPDATE emails_seen SET body_checked = 0").run();
+    await run(msgs); // read again: Ani's choice stands
+    expect(await count()).toBe(1);
+  });
+
+  it("still shows a recruiter's InMail, and mail that belongs to a tracked application", async () => {
+    await seedApp();
+    await seedBoard("m_inmail", "linkedin.com");
+    await env.DB.prepare("INSERT INTO emails_seen (account_id, gmail_id, thread_id, internal_date, from_domain, class, disposition, app_id, enriched) SELECT id, 'm_thread', 'tt', ?, 'linkedin.com', 'other', 'candidate', 1, 1 FROM mail_accounts").bind(now - 3600).run();
+    await run([
+      { id: "m_inmail", from: "Jo Recruiter <inmail-hit-reply@linkedin.com>", subject: "Hello from Jo", text: "Kia ora, are you around this week for a quick word about something at our firm?" },
+      { id: "m_thread", from: "Lee <hit-reply@linkedin.com>", subject: "Re: hello", text: "Thanks, noted. I will come back to you after the long weekend with a bit more." },
+    ]);
+    expect((await env.DB.prepare("SELECT kind FROM review_queue WHERE gmail_id = 'm_inmail' AND resolved_at IS NULL").first<{ kind: string }>())?.kind).toBe("outreach");
+    expect(await count()).toBe(1);
+  });
+
+  it("finds jobs behind a board's tracking links, uses the real address, and adds each job once", async () => {
+    const card = (t: string, title: string, co: string, place: string) => `<tr><td><a href="https://click.s.seek.co.nz/c/${t}"><span>${title}</span></a></td></tr><tr><td>${co}</td></tr><tr><td>${place}</td></tr>`;
+    const html = (n: string) => `<table>${card(`a${n}`, "Graduate Data Analyst", "Acme Robotics", "Auckland CBD, Auckland")}${card(`b${n}`, "Junior Developer", "Beta Ltd", "Wellington")}<tr><td><a href="https://click.s.seek.co.nz/c/x">View all jobs</a></td></tr><tr><td><a href="https://click.s.seek.co.nz/c/u">Unsubscribe</a></td></tr></table>`;
+    await seedBoard("m_track1", "s.seek.co.nz", "alert", "alert");
+    await seedBoard("m_track2", "s.seek.co.nz");
+    const followed: string[] = [];
+    const mail = gmail([{ id: "m_track1", from: "SEEK <noreply@s.seek.co.nz>", subject: "New jobs", html: html("1") }, { id: "m_track2", from: "SEEK <noreply@s.seek.co.nz>", subject: "For you", html: html("2") }], []);
+    const f = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const u = typeof input === "string" ? input : input.toString();
+      if (!u.includes("click.s.seek.co.nz")) return mail(input, init);
+      followed.push(u);
+      return u.includes("/c/a") ? new Response(null, { status: 302, headers: { Location: "https://www.seek.co.nz/job/81234567?tracking=abc" } }) : new Response("gone", { status: 404 });
+    };
+    await runTick(testEnv(mockEnv as never), now, f as unknown as typeof fetch);
+    const jobs = (await env.DB.prepare("SELECT title, company, location, canonical_url AS url FROM jobs ORDER BY title").all()).results;
+    expect(jobs).toEqual([
+      { title: "Graduate Data Analyst", company: "Acme Robotics", location: "Auckland CBD, Auckland", url: "https://www.seek.co.nz/job/81234567" },
+      { title: "Junior Developer", company: "Beta Ltd", location: "Wellington", url: "https://www.seek.co.nz/jobs?keywords=Junior%20Developer%20Beta%20Ltd" },
+    ]);
+    expect(followed).toHaveLength(2); // the same two jobs in the second email were not followed again
+    expect(await count()).toBe(0);
+  });
+});
+
 describe("deadlines, interviews and contacts", () => {
   it("saves an assessment deadline and an interview proposal with its link, from the text", async () => {
     await seedApp();

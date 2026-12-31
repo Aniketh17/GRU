@@ -23,7 +23,7 @@ const BOARDS: Board[] = [
 const GENERIC_TEXT = /^(view|apply|see|easy apply|view job|apply now|more|unsubscribe|save|open|read more|learn more|view all|see all|jobs?|manage|settings|new)\b/i;
 const NOISE_LINE = /^(apply|easy apply|view job|save|promoted|new|actively recruiting|be an early applicant|full[- ]time|part[- ]time|contract|casual|permanent|hybrid|remote|on-?site|\$|nz\$|salary|\d+\s*(?:minutes?|hours?|days?|weeks?) ago|\d+ (?:applicants?|connections?)|you may also|jobs? (?:recommended|for you)|see (?:all|more))/i;
 
-function matchBoard(href: string): { source: string; url: string } | null {
+export function matchBoard(href: string): { source: string; url: string } | null {
   const candidates = [href];
   try { candidates.push(decodeURIComponent(href)); } catch { /* keep raw only */ }
   for (const h of candidates) {
@@ -49,7 +49,7 @@ export function countJobLinks(html: string): number {
 
 function splitCompanyLocation(raw: string): { company: string; location: string | null } {
   const line = decodeEntities(raw);
-  const parts = line.split(/\s[·•|]\s/);
+  const parts = line.split(/\s[·•|]\s|\s-\s(?=[A-Z][a-z]+(?:,|$| CBD| City))/);
   if (parts.length >= 2) return { company: (parts[0] as string).trim(), location: parts.slice(1).join(", ").trim() || null };
   return { company: line.trim(), location: null };
 }
@@ -85,4 +85,66 @@ export function extractVacancies(html: string, max = 15): Vacancy[] {
     if (out.length >= max) break;
   }
   return out;
+}
+
+// ---- links hidden behind the board's own tracking address
+// Seek, Indeed and Trade Me often send "https://click.seek.co.nz/<token>" instead of the job's address, so no link looks like a posting.
+// The words still do: the link text is the job title and the lines after it are the company and place.
+const TRACKED: { source: string; domain: RegExp; search: (q: string) => string }[] = [
+  { source: "seek", domain: /(^|\.)seek\.(co\.nz|com\.au|com)$/, search: (q) => `https://www.seek.co.nz/jobs?keywords=${q}` },
+  { source: "indeed", domain: /(^|\.)indeed\.com$/, search: (q) => `https://nz.indeed.com/jobs?q=${q}` },
+  { source: "trademe", domain: /(^|\.)trademe\.co\.nz$/, search: (q) => `https://www.trademe.co.nz/a/jobs/search?search_string=${q}` },
+];
+const ROLE_WORD = /\b(engineer|developer|programmer|analyst|scientist|architect|consultant|administrator|specialist|coordinator|manager|assistant|intern|internship|graduate|technician|designer|tester|lead|associate|advisor|adviser|trainee|cadet|researcher|officer|support|representative|engineering|analytics|machine learning|data entry)\b/i;
+const NOT_A_TITLE = /\b(jobs|view|search|searches|alerts?|profile|settings|preferences|unsubscribe|advice|salar(?:y|ies)|r[eé]sum[eé]|cv|tips|how to|learn|browse|privacy|terms|help|contact|account|why|your)\b|[?!]/i;
+
+export interface TrackedVacancy extends Vacancy { tracked: string }
+
+/** Jobs from an alert whose links are all tracking addresses. `url` is a search for the job until the real address is known. */
+export function extractTracked(html: string, senderDomain: string, max = 8): TrackedVacancy[] {
+  const board = TRACKED.find((t) => t.domain.test(senderDomain));
+  if (!board) return [];
+  const lines = htmlToText(html, { cells: true }).split("\n").map((l) => l.trim()).filter(Boolean);
+  const out: TrackedVacancy[] = [];
+  const seen = new Set<string>();
+  for (const m of html.matchAll(ANCHOR)) {
+    const href = decodeEntities(m[1] as string).trim();
+    if (!/^https:\/\//i.test(href)) continue;
+    const inner = htmlToText(m[2] as string, { cells: true }).split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+    const at = inner.findIndex((l) => l.length >= 5 && l.length <= 110 && ROLE_WORD.test(l) && !NOT_A_TITLE.test(l) && !GENERIC_TEXT.test(l));
+    if (at < 0) continue;
+    const title = inner[at] as string;
+    // The whole card can be one link; otherwise the company and place are the next lines of the email.
+    const idx = lines.findIndex((l) => l === title || l.startsWith(title));
+    const after = (inner.length > at + 1 ? inner.slice(at + 1, at + 6) : idx >= 0 ? lines.slice(idx + 1, idx + 6) : [])
+      .filter((l) => l.length >= 2 && l.length <= 90 && !NOISE_LINE.test(l) && l !== title);
+    const cl = after[0] ? splitCompanyLocation(after[0]) : null;
+    const company = cl?.company.replace(/^at /i, "") ?? null;
+    const key = `${title}|${company ?? ""}`.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ title, company, location: cl?.location ?? after[1] ?? null, source: board.source, url: board.search(encodeURIComponent(`${title}${company ? ` ${company}` : ""}`)), tracked: href });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+const boardHost = (u: URL): boolean => u.protocol === "https:" && TRACKED.some((t) => t.domain.test(u.hostname));
+
+/** Follows a board's own redirect to the posting's address. Only ever contacts the board itself, reads no page, sends nothing. */
+export async function resolveTracked(link: string, take: () => void, fetchFn: typeof fetch): Promise<string | null> {
+  try {
+    let u = new URL(link);
+    for (let hop = 0; hop < 2 && boardHost(u); hop++) {
+      take();
+      const r = await fetchFn(u.href, { redirect: "manual", signal: AbortSignal.timeout(4000) });
+      await r.body?.cancel();
+      const to = r.headers.get("Location");
+      if (r.status < 300 || r.status >= 400 || !to) return null;
+      u = new URL(to, u);
+      const posting = matchBoard(u.href);
+      if (posting) return posting.url;
+    }
+  } catch { /* the search address stays */ }
+  return null;
 }

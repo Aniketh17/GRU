@@ -1,7 +1,7 @@
 // Understanding job mail by its words: classes, vacancies in alerts, deadlines, contacts.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { countJobLinks, extractVacancies } from "../../apps/worker/src/classify/alerts.ts";
+import { countJobLinks, extractTracked, extractVacancies, resolveTracked } from "../../apps/worker/src/classify/alerts.ts";
 import { classifyBody } from "../../apps/worker/src/classify/bodyrules.ts";
 import { parseFrom } from "../../apps/worker/src/classify/classify.ts";
 import { extractDeadlines } from "../../apps/worker/src/classify/deadlines.ts";
@@ -113,5 +113,26 @@ describe("personFromSender", () => {
     assert.equal(p("SEEK <noreply@seek.co.nz>"), null);
     assert.equal(p("Talent Acquisition Team <hr@acme.co.nz>"), null);
     assert.equal(p("<jobs@acme.co.nz>"), null);
+  });
+});
+
+describe("jobs behind tracking links", () => {
+  it("reads whole-card links, and never takes menu links or other senders", () => {
+    const html = `<a href="https://cts.indeed.com/v3/abc"><div>Junior Python Developer</div><div>Kea Mobility - Auckland</div><div>$70,000 a year</div></a>
+      <a href="https://cts.indeed.com/v3/m">Manage job alerts</a><a href="https://cts.indeed.com/v3/r">Upload your resume, graduate</a><a href="http://cts.indeed.com/v3/h">Data Engineer</a>`;
+    const got = extractTracked(html, "match.indeed.com");
+    assert.equal(got.length, 1);
+    assert.equal(got[0]?.title, "Junior Python Developer");
+    assert.equal(got[0]?.company, "Kea Mobility");
+    assert.equal(got[0]?.location, "Auckland");
+    assert.equal(extractTracked(html, "example.com").length, 0);
+  });
+  it("only follows the board's own addresses", async () => {
+    const calls: string[] = [];
+    const f = (async (u: string) => { calls.push(u); return new Response(null, { status: 302, headers: { Location: "https://evil.example/x" } }); }) as unknown as typeof fetch;
+    assert.equal(await resolveTracked("https://evil.example/a", () => undefined, f), null);
+    assert.equal(calls.length, 0);
+    assert.equal(await resolveTracked("https://click.seek.co.nz/a", () => undefined, f), null);
+    assert.equal(calls.length, 1);
   });
 });

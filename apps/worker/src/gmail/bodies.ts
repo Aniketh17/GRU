@@ -5,7 +5,7 @@
 import { BACKFILL_DAYS } from "./constants.ts";
 import { batchGetGmailMessages, GmailApiError, gmailMessageToMeta, hasBodyAccess } from "./client.ts";
 import { messageBody, mimeShape } from "./body.ts";
-import { countJobLinks, extractVacancies } from "../classify/alerts.ts";
+import { countJobLinks, extractTracked, extractVacancies, resolveTracked, type Vacancy } from "../classify/alerts.ts";
 import { extractInterviewTimes, extractMeetingLink, extractRoleFromBody } from "../classify/body.ts";
 import { classifyBody, type BodyClass } from "../classify/bodyrules.ts";
 import { parseFrom } from "../classify/classify.ts";
@@ -92,7 +92,7 @@ export async function processBodies(
     if (chars > BODY_CHAR_BUDGET || db.budget.remaining < MIN_BUDGET_PER_EMAIL + reserve) break; // finish the rest next tick
     const { text, html } = messageBody(msg);
     chars += text.length + html.length;
-    facts += await understand(env, db, account.id, row, gmailMessageToMeta(msg), text, html, apps, settings.auto_status_from_text, now, mimeShape(msg.payload));
+    facts += await understand(env, db, account.id, row, gmailMessageToMeta(msg), text, html, apps, settings.auto_status_from_text, now, mimeShape(msg.payload), fetchFn, reserve);
     done.add(row.gmail_id);
   }
   await release(ids.filter((id) => !done.has(id) && msgs.some((m) => m.id === id))); // fetched but out of budget
@@ -111,6 +111,7 @@ function previousClass(proposal: string | null): string | null {
 
 async function understand(
   env: Env, db: Db, accountId: number, row: Row, meta: Meta, text: string, html: string, apps: AppRef[], autoStatus: boolean, now: number, shape: string,
+  fetchFn: typeof fetch, reserve: number,
 ): Promise<number> {
   let facts = 0;
   const tail: D1PreparedStatement[] = []; // independent writes, sent as ONE batch (a batch costs one call)
@@ -123,12 +124,23 @@ async function understand(
   // Words win when they are clear; otherwise keep what the headers said.
   // "Thank you for applying" often comes before bad news in different words: when the rules only see a generic acknowledgement
   // (or nothing) in job mail, ask the AI for a second opinion. It must quote the proving sentence, which is verified (lib/aiclassify.ts).
-  const generic = !bodyC || bodyC.cls === "application_received" || bodyC.cls === "application_update";
+  const board = BOARD_DOMAINS.some((d) => domainMatches(sender.domain, d));
+  // A recruiter's InMail is a person writing to Ani; everything else a job board sends that says nothing about an application is not.
+  if (!bodyC && headerCls === "other" && /^inmail/i.test(sender.address) && domainMatches(sender.domain, "linkedin.com")) bodyC = { cls: "recruiter_outreach", confidence: 0.8, rule: "board.inmail" };
+  // An unrecognised board email that holds jobs is a job alert, whatever its subject says.
+  let vacancies: Vacancy[] | null = null;
+  if (!bodyC && board && headerCls === "other") {
+    vacancies = extractVacancies(html);
+    if (vacancies.length === 0) vacancies = extractTracked(html, sender.domain);
+    if (vacancies.length > 0) bodyC = { cls: "alert", confidence: 0.8, rule: "alert.board_jobs" };
+  }
+  const boardNoise = board && headerCls === "other" && !bodyC && !row.app_id;
+  const generic = !boardNoise && (!bodyC || bodyC.cls === "application_received" || bodyC.cls === "application_update");
   if (generic && (headerCls === "application_received" || headerCls === "application_update" || headerCls === "other")) {
     const ai = await classifyWithAi(env, db, text, now);
     if (ai && ai.cls !== (bodyC?.cls ?? headerCls)) bodyC = ai;
   }
-  if (bodyC?.cls === "offer" && BOARD_DOMAINS.some((d) => domainMatches(sender.domain, d))) bodyC = { cls: "alert", confidence: 0.8, rule: "board.not_offer" };
+  if (bodyC?.cls === "offer" && board) bodyC = { cls: "alert", confidence: 0.8, rule: "board.not_offer" };
   const cls: MailClass = bodyC && bodyC.confidence >= 0.8 ? bodyC.cls : headerCls;
   const confidence = bodyC && bodyC.cls === cls ? bodyC.confidence : 0.75;
   // Always record what was read (length only, never the text) so a silent failure to read an email is visible.
@@ -136,12 +148,25 @@ async function understand(
 
   // ---- job alert: pull out the individual vacancies
   if (cls === "alert") {
-    for (const v of extractVacancies(html)) {
+    vacancies ??= extractVacancies(html);
+    if (vacancies.length === 0) vacancies = extractTracked(html, sender.domain);
+    let known: Set<string> | null = null;
+    for (const v of vacancies) {
+      const norm = v.company ? normalizeName(v.company) : null;
+      let url = v.url;
+      if ("tracked" in v) {
+        // Same job in a later alert: its tracking address differs each time, so compare the words. Then find the real address if calls allow.
+        known ??= new Set((await db.all<{ title: string; company_norm: string | null }>("SELECT title, company_norm FROM jobs WHERE source = ? AND first_seen_at >= ?", v.source, emailAt - 30 * 86400)).map((j) => `${j.title}|${j.company_norm ?? ""}`));
+        const key = `${v.title}|${norm ?? ""}`;
+        if (known.has(key)) continue;
+        known.add(key);
+        if (db.budget.remaining > 6 + reserve) url = (await resolveTracked(v.tracked as string, () => db.budget.take(), fetchFn)) ?? url;
+      }
       tail.push(db.stmt(
         `INSERT INTO jobs (source, source_account_id, source_gmail_id, source_domain, canonical_url, title, company, company_norm, location, status,
            first_seen_at, last_seen_at, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?, 'new', ?,?,?,?)
          ON CONFLICT DO NOTHING`,
-        v.source, accountId, row.gmail_id, sender.domain, v.url, v.title, v.company, v.company ? normalizeName(v.company) : null, v.location, emailAt, emailAt, now, now,
+        v.source, accountId, row.gmail_id, sender.domain, url, v.title, v.company, norm, v.location, emailAt, emailAt, now, now,
       ));
       facts++;
     }
@@ -150,6 +175,8 @@ async function understand(
     return facts;
   }
   if (cls === "other") {
+    // Connection requests, newsletters and the like: filed out of the way, not put in front of Ani (D-081). It can be moved back for 30 days.
+    if (boardNoise) tail.push(db.stmt("UPDATE emails_seen SET disposition = 'filed' WHERE account_id = ? AND gmail_id = ? AND disposition = 'candidate' AND ignored = 0 AND COALESCE(rule_id, '') != 'kept'", accountId, row.gmail_id)); // 'kept' = Ani moved it back
     await flush();
     return 0;
   }
