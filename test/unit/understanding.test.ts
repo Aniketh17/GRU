@@ -128,6 +128,11 @@ describe("jobs behind tracking links", () => {
     assert.equal(got[0]?.location, "Auckland");
     assert.equal(extractTracked(html, "example.com").length, 0);
   });
+  it("never takes comments, buttons or small print as the company or place", () => {
+    const l = (t: string) => `<a href="https://email.trademe.co.nz/${t}">${t}</a><br>`;
+    const got = extractTracked(`${l("Consultant Engineer")}<!-- a > b --><p>Auckland City, Auckland</p>${l("Sales Advisor")}<p>Kea Ltd</p><p>Browse more jobs</p>${l("Garden Assistant")}<p>Tui Ltd</p><p>Google Play is a trademark of Google LLC.</p>`, "mail.trademe.co.nz");
+    assert.deepEqual(got.map((v) => [v.title, v.company, v.location]), [["Consultant Engineer", null, "Auckland City, Auckland"], ["Sales Advisor", "Kea Ltd", null], ["Garden Assistant", "Tui Ltd", null]]);
+  });
   it("only follows the board's own addresses", async () => {
     const calls: string[] = [];
     const f = (async (u: string) => { calls.push(u); return new Response(null, { status: 302, headers: { Location: "https://evil.example/x" } }); }) as unknown as typeof fetch;

@@ -98,10 +98,14 @@ const TRACKED: { source: string; domain: RegExp; search: (q: string) => string }
 const ROLE_WORD = /\b(engineer|developer|programmer|analyst|scientist|architect|consultant|administrator|specialist|coordinator|manager|assistant|intern|internship|graduate|technician|designer|tester|lead|associate|advisor|adviser|trainee|cadet|researcher|officer|support|representative|engineering|analytics|machine learning|data entry)\b/i;
 const NOT_A_TITLE = /\b(jobs|view|search|searches|alerts?|profile|settings|preferences|unsubscribe|advice|salar(?:y|ies)|r[eé]sum[eé]|cv|tips|how to|learn|browse|privacy|terms|help|contact|account|why|your)\b|[?!]/i;
 
+const PLACE = /^(auckland|wellington|christchurch|hamilton|tauranga|dunedin|new zealand)$|(,\s*|^)(auckland|wellington|waikato|canterbury|otago|southland|bay of plenty|manawat[uū]|manawat[uū] ?[/-] ?whanganui|taranaki|northland|hawke.?s bay|gisborne|nelson|marlborough|tasman|west coast)( cbd| city| region)?$/i;
+const CLUTTER = /\b(browse|view|see|show|more jobs|all jobs|trademark|app store|google play|download|unsubscribe|copyright|privacy|apply now|manage)\b|[©®™]|https?:/i;
+
 export interface TrackedVacancy extends Vacancy { tracked: string }
 
 /** Jobs from an alert whose links are all tracking addresses. `url` is a search for the job until the real address is known. */
-export function extractTracked(html: string, senderDomain: string, max = 8): TrackedVacancy[] {
+export function extractTracked(raw: string, senderDomain: string, max = 8): TrackedVacancy[] {
+  const html = raw.replace(/<!--[\s\S]*?-->/g, " "); // comments hold ">" and would leak into the text
   const board = TRACKED.find((t) => t.domain.test(senderDomain));
   if (!board) return [];
   const lines = htmlToText(html, { cells: true }).split("\n").map((l) => l.trim()).filter(Boolean);
@@ -118,12 +122,16 @@ export function extractTracked(html: string, senderDomain: string, max = 8): Tra
     const idx = lines.findIndex((l) => l === title || l.startsWith(title));
     const after = (inner.length > at + 1 ? inner.slice(at + 1, at + 6) : idx >= 0 ? lines.slice(idx + 1, idx + 6) : [])
       .filter((l) => l.length >= 2 && l.length <= 90 && !NOISE_LINE.test(l) && l !== title);
-    const cl = after[0] ? splitCompanyLocation(after[0]) : null;
-    const company = cl?.company.replace(/^at /i, "") ?? null;
+    // The last job on the page is followed by buttons and small print: nothing from there on is a company or a place.
+    const end = after.findIndex((l) => CLUTTER.test(l) || !/\p{L}{2}/u.test(l));
+    if (end >= 0) after.length = end;
+    const noCompany = after[0] !== undefined && PLACE.test(after[0]); // some ads give only the place
+    const cl = noCompany ? { company: "", location: after[0] as string } : after[0] ? splitCompanyLocation(after[0]) : null;
+    const company = noCompany ? null : cl?.company.replace(/^at /i, "") ?? null;
     const key = `${title}|${company ?? ""}`.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ title, company, location: cl?.location ?? after[1] ?? null, source: board.source, url: board.search(encodeURIComponent(`${title}${company ? ` ${company}` : ""}`)), tracked: href });
+    out.push({ title, company, location: cl?.location ?? (after[1] && !ROLE_WORD.test(after[1]) ? after[1] : null), source: board.source, url: board.search(encodeURIComponent(`${title}${company ? ` ${company}` : ""}`)), tracked: href });
     if (out.length >= max) break;
   }
   return out;
