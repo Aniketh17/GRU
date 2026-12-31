@@ -195,26 +195,67 @@ export async function ensureScored(env: Env, db: Db, now: number, limit = 8): Pr
   if (resume) await scorePending(env, db, resume, now, limit);
 }
 
-interface ListRow extends JobRow { score: number | null; band: string | null; confidence: string | null; decision: string | null; verdict: string | null; verdict_reason: string | null }
+interface ListRow extends JobRow { posted_at: number | null; total?: number; score: number | null; band: string | null; confidence: string | null; decision: string | null; verdict: string | null; verdict_reason: string | null }
 
 const present = (r: ListRow) => ({
   id: r.id, title: r.title, company: r.company, location: r.location, work_arrangement: r.work_arrangement, employment_type: r.employment_type,
-  source: r.source, url: r.canonical_url, closing_at: r.closing_at, status: r.status, first_seen_at: r.first_seen_at,
+  source: r.source, url: r.canonical_url, closing_at: r.closing_at, status: r.status, first_seen_at: r.first_seen_at, posted_at: r.posted_at,
   score: r.score, band: r.band, confidence: r.confidence, verdict: r.verdict, verdict_reason: r.verdict_reason,
   dedupe: r.dedupe_status === "likely_applied" || r.dedupe_status === "confirmed" ? { status: r.dedupe_status, reason: r.dedupe_reason, app_id: r.applied_app_id } : null,
   alert: r.source_account_id && r.source_gmail_id ? { account_id: r.source_account_id, gmail_id: r.source_gmail_id } : null,
 });
 
-const LIST_SQL = `SELECT ${JOB_COLS.split(", ").map((c) => `j.${c}`).join(", ")}, m.score, m.band, m.confidence, m.decision, m.verdict, m.verdict_reason
+const LIST_SQL = `SELECT ${JOB_COLS.split(", ").map((c) => `j.${c}`).join(", ")}, j.posted_at, m.score, m.band, m.confidence, m.decision, m.verdict, m.verdict_reason
   FROM jobs j LEFT JOIN job_matches m ON m.job_id = j.id AND m.resume_profile_id = (SELECT id FROM resume_profiles WHERE active = 1 LIMIT 1)`;
 
-/** Apply Tomorrow: suitable, open, not applied/dismissed, has a URL. Ranked by score, then closing date, then newest. */
-export async function applyTomorrow(db: Db, now: number, threshold: number, limit = 50): Promise<ReturnType<typeof present>[]> {
+// Lists never need the ad's text, which is by far the biggest column.
+const LIST_LIGHT = LIST_SQL.replace("j.description_enc", "NULL AS description_enc, COUNT(*) OVER () AS total");
+
+// ---------------------------------------------------------------- filters shared by Apply today and Other jobs
+const POSTED = "COALESCE(j.posted_at, j.first_seen_at)"; // alert emails give no posting date: the day of the alert stands in
+const BOARD_SOURCES = ["linkedin", "indeed", "seek", "trademe"] as const;
+const PLACES: Record<string, string[]> = {
+  auckland: ["auckland", "manukau", "north shore", "waitakere"], wellington: ["wellington", "lower hutt", "upper hutt", "porirua"],
+  christchurch: ["christchurch", "canterbury"], waikato: ["waikato", "hamilton"], bop: ["bay of plenty", "tauranga", "rotorua"], otago: ["otago", "dunedin", "queenstown"],
+};
+const Filters = z.object({
+  sort: z.enum(["score", "newest", "closing"]).catch("score"),
+  min: z.coerce.number().int().min(0).max(100).optional().catch(undefined),
+  days: z.coerce.number().int().min(1).max(365).optional().catch(undefined),
+  place: z.enum(["auckland", "wellington", "christchurch", "waikato", "bop", "otago"]).optional().catch(undefined),
+  source: z.enum([...BOARD_SOURCES, "company"]).optional().catch(undefined),
+  work: z.enum(["remote", "hybrid", "onsite"]).optional().catch(undefined),
+  q: z.string().trim().max(80).optional().catch(undefined),
+});
+type JobFilters = z.infer<typeof Filters>;
+
+/** The filters as SQL, every value bound. `min` is left to the caller because each list has its own default. */
+function filterSql(f: JobFilters, now: number): { where: string[]; params: (string | number)[]; order: string } {
+  const where: string[] = [];
+  const params: (string | number)[] = [];
+  if (f.days) { where.push(`${POSTED} >= ?`); params.push(now - f.days * 86400); }
+  if (f.place) { const p = PLACES[f.place] as string[]; where.push(`(${p.map(() => "j.location LIKE ?").join(" OR ")})`); params.push(...p.map((x) => `%${x}%`)); }
+  if (f.source === "company") where.push("j.source IN ('ashby','greenhouse','lever','workday','workable','smartrecruiters')");
+  else if (f.source) { where.push("j.source = ?"); params.push(f.source); }
+  // LinkedIn puts it in the place instead: "Auckland (Hybrid)".
+  if (f.work) { where.push("(j.work_arrangement = ? OR j.location LIKE ?)"); params.push(f.work, f.work === "onsite" ? "%on-site%" : `%${f.work}%`); }
+  if (f.q) { where.push("(INSTR(LOWER(j.title), ?) > 0 OR INSTR(LOWER(COALESCE(j.company, '')), ?) > 0)"); params.push(f.q.toLowerCase(), f.q.toLowerCase()); }
+  const byScore = "COALESCE(m.score, -1) DESC, COALESCE(m.verdict_rank, 1) ASC";
+  if (f.sort === "closing") params.push(now);
+  const order = f.sort === "newest" ? `${POSTED} DESC, ${byScore}`
+    : f.sort === "closing" ? `CASE WHEN j.closing_at > ? THEN j.closing_at ELSE 9999999999 END ASC, ${byScore}`
+    : `${byScore}, COALESCE(j.closing_at, 9999999999) ASC, ${POSTED} DESC`;
+  return { where, params, order };
+}
+
+/** Ready to apply: suitable, open, not applied/dismissed, has a URL. The highest score is always first (Ani, 2026-12-31). */
+export async function applyTomorrow(db: Db, now: number, threshold: number, limit = 50, filters: JobFilters = { sort: "score" }): Promise<ReturnType<typeof present>[]> {
+  const f = filterSql(filters, now);
   const rows = await db.all<ListRow>(
-    `${LIST_SQL} WHERE j.status IN ('new','shortlisted','saved') AND j.dedupe_status IN ('none','not_same') AND m.score >= ? AND COALESCE(m.verdict, '') != 'skip' AND j.canonical_url IS NOT NULL
-       AND (j.closing_at IS NULL OR j.closing_at > ?)
-     ORDER BY COALESCE(m.verdict_rank, 1) ASC, m.score DESC, COALESCE(j.closing_at, 9999999999) ASC, j.first_seen_at DESC LIMIT ?`,
-    threshold, now, limit,
+    `${LIST_LIGHT} WHERE j.status IN ('new','shortlisted','saved') AND j.dedupe_status IN ('none','not_same') AND m.score >= ? AND COALESCE(m.verdict, '') != 'skip' AND j.canonical_url IS NOT NULL
+       AND (j.closing_at IS NULL OR j.closing_at > ?)${f.where.map((w) => ` AND ${w}`).join("")}
+     ORDER BY ${f.order} LIMIT ?`,
+    Math.max(threshold, filters.min ?? 0), now, ...f.params, limit,
   );
   return rows.map(present);
 }
@@ -226,8 +267,8 @@ jobRoutes.get("/queue", async (c) => {
   if (resume) await scorePending(c.env, db, resume, now);
   await refreshDedupe(db);
   const s = await getSettings(db);
-  const likely = await db.all<ListRow>(`${LIST_SQL} WHERE j.status IN ('new','shortlisted','saved') AND j.dedupe_status IN ('likely_applied','confirmed') ORDER BY j.first_seen_at DESC LIMIT 30`);
-  return c.json({ has_resume: Boolean(resume), threshold: s.shortlist_threshold, items: await applyTomorrow(db, now, s.shortlist_threshold), likely_applied: likely.map(present) });
+  const likely = await db.all<ListRow>(`${LIST_LIGHT} WHERE j.status IN ('new','shortlisted','saved') AND j.dedupe_status IN ('likely_applied','confirmed') ORDER BY j.first_seen_at DESC LIMIT 30`);
+  return c.json({ has_resume: Boolean(resume), threshold: s.shortlist_threshold, items: await applyTomorrow(db, now, s.shortlist_threshold, 100, Filters.parse(c.req.query())), likely_applied: likely.map(present) });
 });
 
 jobRoutes.get("/", async (c) => {
@@ -241,14 +282,19 @@ jobRoutes.get("/", async (c) => {
   const where: string[] = [];
   const params: (string | number)[] = [];
   // Other jobs shows only good matches (Ani, 2026-12-01): at or above the shortlist score (65 by default).
-  const minScore = (await getSettings(db)).shortlist_threshold;
+  const f = Filters.parse(c.req.query());
+  const threshold = (await getSettings(db)).shortlist_threshold;
+  const minScore = f.min ?? threshold; // a lower score can be asked for
   // Without a resume nothing has a score yet, so nothing is hidden.
   if (status === "open") { where.push(`j.status IN ('new','shortlisted','saved') AND j.dedupe_status IN ('none','not_same') AND COALESCE(m.verdict, '') != 'skip'${resume ? " AND m.score >= ?" : ""}`); if (resume) params.push(minScore); }
   else if (status === "skipped") where.push("j.status IN ('new','shortlisted','saved') AND m.verdict = 'skip'");
   else if (status !== "all" && status !== "skipped") { where.push("j.status = ?"); params.push(status); }
   if (band) { where.push("m.band = ?"); params.push(band); }
-  const rows = await db.all<ListRow>(`${LIST_SQL} ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY COALESCE(m.score, -1) DESC, j.first_seen_at DESC LIMIT 50`, ...params);
-  return c.json({ has_resume: Boolean(resume), items: rows.map(present) });
+  if (status !== "open" && f.min) { where.push("m.score >= ?"); params.push(f.min); }
+  const sql = filterSql(f, now);
+  where.push(...sql.where);
+  const rows = await db.all<ListRow>(`${LIST_LIGHT} ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY ${sql.order} LIMIT 100`, ...params, ...sql.params);
+  return c.json({ has_resume: Boolean(resume), threshold, total: rows[0]?.total ?? 0, items: rows.map(present) });
 });
 
 const JobBody = z.object({

@@ -205,7 +205,7 @@ export interface Interview {
 }
 export interface Job {
   id: number; title: string; company: string | null; location: string | null; work_arrangement: string | null; employment_type: string | null;
-  source: string; url: string | null; closing_at: number | null; status: string; first_seen_at: number;
+  source: string; url: string | null; closing_at: number | null; status: string; first_seen_at: number; posted_at: number | null;
   alert: { account_id: number; gmail_id: string } | null;
   score: number | null; band: "strong" | "good" | "possible" | "low" | null; confidence: string | null;
   dedupe: { status: string; reason: string | null; app_id: number | null } | null;
@@ -356,8 +356,9 @@ export const api = {
   patchInterview: (id: number, d: Record<string, unknown>) => request<Interview>(`/api/interviews/${id}`, "PATCH", d),
   debrief: (id: number, d: DebriefInput) => request<{ ok: true }>(`/api/interviews/${id}/debrief`, "POST", d),
   deleteInterview: (id: number) => request<{ deleted: true }>(`/api/interviews/${id}`, "DELETE"),
-  jobs: (status = "open", band = "") => request<{ has_resume: boolean; items: Job[] }>(`/api/jobs?status=${status}${band ? `&band=${band}` : ""}`),
-  jobQueue: () => request<{ has_resume: boolean; threshold: number; items: Job[]; likely_applied: Job[] }>("/api/jobs/queue"),
+  /** `filters` is a query string such as "min=80&days=7" (see lib/jobfilters.ts). */
+  jobs: (status = "open", filters = "") => request<{ has_resume: boolean; threshold: number; total: number; items: Job[] }>(`/api/jobs?status=${status}${filters ? `&${filters}` : ""}`),
+  jobQueue: (filters = "") => request<{ has_resume: boolean; threshold: number; items: Job[]; likely_applied: Job[] }>(`/api/jobs/queue${filters ? `?${filters}` : ""}`),
   jobInsights: (id: number) => request<JobInsights>(`/api/jobs/${id}/insights`),
   jobDescription: (id: number, description: string) => request<{ ok: true }>(`/api/jobs/${id}/description`, "PUT", { description }),
   tailorData: (id: number) => request<TailorData>(`/api/jobs/${id}/tailor`),

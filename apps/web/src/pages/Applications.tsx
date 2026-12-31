@@ -266,7 +266,7 @@ export function ApplicationsPage() {
   const filtered = ["status", "stale", "q"].some((k) => params.has(k));
   const tab = id ? "tracked" : (TAB_KEYS.find((k) => k === asked) ?? (filtered ? "tracked" : "apply"));
   const [adding, setAdding] = useState(false);
-  const queue = useQuery({ queryKey: ["jobs", "queue", ""], queryFn: api.jobQueue, staleTime: 30_000 });
+  const queue = useQuery({ queryKey: ["jobs", "queue", ""], queryFn: () => api.jobQueue(), staleTime: 30_000 });
   const summary = useQuery({ queryKey: ["summary"], queryFn: api.summary });
   const ready = queue.data?.items.length ?? 0;
   const total = Object.values(summary.data?.counts ?? {}).reduce((x, y) => x + (y ?? 0), 0);

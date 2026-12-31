@@ -13,7 +13,7 @@ type Decision = "shortlist" | "save" | "dismiss" | "reopen";
 interface Candidate { id: number; company: string; role: string | null }
 
 export const jobFacts = (j: Job): string => [j.company, j.location, j.work_arrangement ? { remote: "remote", hybrid: "hybrid", onsite: "on-site" }[j.work_arrangement] ?? j.work_arrangement : null].filter(Boolean).join(", ") || "Company not given";
-export const jobDates = (j: Job): string => [`Found ${formatShort(j.first_seen_at)}`, j.closing_at ? `closes ${formatShort(j.closing_at)}` : null].filter(Boolean).join(", ");
+export const jobDates = (j: Job): string => [j.posted_at ? `Posted ${formatShort(j.posted_at)}` : `Found ${formatShort(j.first_seen_at)}`, j.closing_at ? `closes ${formatShort(j.closing_at)}` : null].filter(Boolean).join(", ");
 
 export function useJobActions() {
   const qc = useQueryClient();

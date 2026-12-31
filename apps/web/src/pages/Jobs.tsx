@@ -1,21 +1,21 @@
 // Jobs that match Ani's resume. "Apply today" = good matches ready to apply, best first; "Other jobs" = the rest, with filters.
 // On a computer the list opens beside the job; on a phone the best match is shown whole and the rest open on their own page.
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { useDeferredValue, useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { Modal } from "../components/Dialog.tsx";
 import { ChevronRight } from "../components/Icons.tsx";
 import { FitLists, JobButtons, VerdictLine, verdictReason, jobDates, jobFacts, useJobActions } from "../components/JobParts.tsx";
 import { MailViewer } from "../components/MailViewer.tsx";
 import { useToast } from "../components/Toast.tsx";
-import { Banner, Button, Card, Dial, EmptyState, ErrorState, Field, Select, SelectBox, SkeletonRows, TextArea, btnClass, cx, useWide } from "../components/ui.tsx";
+import { Banner, Button, Card, Dial, EmptyState, ErrorState, Field, fieldBase, Select, SelectBox, SkeletonRows, TextArea, btnClass, cx, useWide } from "../components/ui.tsx";
 import { api, type Job, type JobInput } from "../lib/api.ts";
-import { dateInputToEpoch } from "../lib/format.ts";
+import { dateInputToEpoch, formatRelative } from "../lib/format.ts";
+import { FILTERS, NO_FILTERS, SORTS, activeFilters, filterQuery, loadFilters, saveFilters, type JobFilters } from "../lib/jobfilters.ts";
 
 export function JobsPanel({ mode, adding, onAdded }: { mode: "apply" | "other"; adding: boolean; onAdded: () => void }) {
   const wide = useWide();
   const [view, setView] = useState(mode === "apply" ? "queue" : "open");
-  const [band, setBand] = useState("");
   const [params] = useSearchParams();
   const nav = useNavigate();
   useEffect(() => {
@@ -23,12 +23,18 @@ export function JobsPanel({ mode, adding, onAdded }: { mode: "apply" | "other"; 
     if (o > 0) nav(`/jobs/${o}`, { replace: true });
   }, [params, nav]);
   const [picked, setPicked] = useState<number | null>(null);
+  const store = `gru:jobfilters:${mode}`;
+  const [filters, setFilters] = useState(() => loadFilters(store));
+  const change = (f: JobFilters) => { setFilters(f); saveFilters(store, f); setPicked(null); };
+  const query = useDeferredValue(filterQuery(filters));
+  const active = activeFilters(filters);
   const actions = useJobActions();
-  const q = useQuery({ queryKey: ["jobs", view, band], queryFn: async () => (view === "queue" ? api.jobQueue() : api.jobs(view, band)) });
+  const q = useQuery({ queryKey: ["jobs", view, query], queryFn: async () => (view === "queue" ? api.jobQueue(query) : api.jobs(view, query)), placeholderData: keepPreviousData });
 
   const items = q.data?.items ?? [];
   const likely = (q.data as { likely_applied?: Job[] } | undefined)?.likely_applied ?? [];
   const threshold = (q.data as { threshold?: number } | undefined)?.threshold ?? 65;
+  const total = (q.data as { total?: number } | undefined)?.total ?? items.length;
   const cur = items.find((j) => j.id === picked) ?? items[0];
   const rest = wide ? items : mode === "apply" ? items.slice(1) : items;
 
@@ -37,18 +43,17 @@ export function JobsPanel({ mode, adding, onAdded }: { mode: "apply" | "other"; 
       {q.data && !q.data.has_resume && (
         <Banner tone="amber" title="Add your resume to see match scores." action={<Link to="/settings#s-resume" className={btnClass("secondary", "sm")}>Open Settings</Link>}>GRU never invents a score.</Banner>
       )}
-      {mode === "other" && (
-        <div className="flex flex-wrap gap-3">
+      <FilterBar filters={filters} onChange={change} active={active} mode={mode}>
+        {mode === "other" && (
           <SelectBox raised aria-label="Show" value={view} onChange={(e) => setView(e.target.value)}>
             <option value="open">Open jobs</option><option value="skipped">Skipped by GRU</option><option value="dismissed">Not interested</option><option value="applied">Applied</option>
           </SelectBox>
-          <SelectBox raised aria-label="Match" value={band} onChange={(e) => setBand(e.target.value)}>
-            <option value="">Any good match</option><option value="strong">Strong, 80 and up</option><option value="good">Good, 65 to 79</option>
-          </SelectBox>
-        </div>
-      )}
+        )}
+      </FilterBar>
 
-      {q.isPending ? <Card className="pt-2"><SkeletonRows rows={4} label="Loading jobs" /></Card> : q.isError ? <Card><ErrorState onRetry={() => q.refetch()} /></Card> : items.length === 0 ? (
+      {q.isPending ? <Card className="pt-2"><SkeletonRows rows={4} label="Loading jobs" /></Card> : q.isError ? <Card><ErrorState onRetry={() => q.refetch()} /></Card> : items.length === 0 ? active > 0 ? (
+        <Card><EmptyState title="No jobs match these filters" action={<Button onClick={() => change({ ...NO_FILTERS, sort: filters.sort })}>Clear filters</Button>}>Loosen one of them, or clear them all.</EmptyState></Card>
+      ) : (
         <Card><EmptyState title={view === "queue" ? "Nothing to apply for right now" : "No jobs here"}>
           {view === "queue" ? `Jobs that match ${threshold} or more, with a link to apply, appear here as soon as they arrive. You can also add one yourself.` : "Try another filter, or add a job you’ve found."}
         </EmptyState></Card>
@@ -62,11 +67,12 @@ export function JobsPanel({ mode, adding, onAdded }: { mode: "apply" | "other"; 
                 return (
                   <button key={j.id} type="button" aria-current={on ? "true" : undefined} onClick={() => (wide ? setPicked(j.id) : nav(`/jobs/${j.id}`))} className={cx("flex cursor-pointer items-center gap-4 rounded-[14px] px-4 py-3.5 text-left", on ? "well" : "hover:bg-line")}>
                     <span className="num w-10 flex-none text-[27px] leading-none">{j.score ?? "–"}</span>
-                    <span className="min-w-0 flex-1"><span className="line-clamp-2 text-[16px] leading-snug font-semibold">{j.title}</span><span className="block truncate text-muted">{jobFacts(j)}</span>{j.verdict === "skip" && j.verdict_reason && <span className="block text-red-text">{verdictReason(j.verdict_reason)}</span>}</span>
+                    <span className="min-w-0 flex-1"><span className="line-clamp-2 text-[16px] leading-snug font-semibold">{j.title}</span><span className="block truncate text-muted">{jobFacts(j)}</span><span className="block text-muted">{j.posted_at ? "Posted" : "Found"} {formatRelative(j.posted_at ?? j.first_seen_at).replace(/^[TY]/, (x) => x.toLowerCase())}{j.verdict === "stretch" ? ", a stretch" : ""}</span>{j.verdict === "skip" && j.verdict_reason && <span className="block text-red-text">{verdictReason(j.verdict_reason)}</span>}</span>
                     {!wide && <span className="text-muted"><ChevronRight size={16} /></span>}
                   </button>
                 );
               })}
+              {mode === "other" && total > items.length && <p className="m-0 px-4 pt-4 pb-2 text-muted">Showing {items.length} of {total}. Use the filters to narrow it down.</p>}
               {mode === "apply" && <p className="m-0 px-4 pt-4 pb-2 text-muted">Only jobs that match {threshold} or more are here.</p>}
             </Card>
           )}
@@ -92,6 +98,30 @@ export function JobsPanel({ mode, adding, onAdded }: { mode: "apply" | "other"; 
       {adding && <AddJob onClose={onAdded} onDone={actions.refresh} />}
       {actions.dialog}
     </>
+  );
+}
+
+/** Sort and filters. On a phone the filters fold away behind one button so the best job stays in view. */
+function FilterBar({ filters, onChange, active, mode, children }: { filters: JobFilters; onChange: (f: JobFilters) => void; active: number; mode: "apply" | "other"; children?: ReactNode }) {
+  const wide = useWide();
+  const [open, setOpen] = useState(false);
+  const show = wide || open;
+  return (
+    <div className="flex flex-wrap gap-3">
+      {children}
+      <SelectBox raised aria-label="Sort" value={filters.sort} onChange={(e) => onChange({ ...filters, sort: e.target.value })}>
+        {SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </SelectBox>
+      {!wide && <Button aria-expanded={open} onClick={() => setOpen(!open)}>{active ? `Filters, ${active} on` : "Filters"}</Button>}
+      {show && FILTERS.map((x) => (
+        <SelectBox key={x.key} raised wrap={wide ? "" : "w-[calc(50%-6px)]"} aria-label={x.label} value={filters[x.key]} onChange={(e) => onChange({ ...filters, [x.key]: e.target.value })}>
+          {x.options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          {x.key === "min" && mode === "other" && <option value="0">Low scores too</option>}
+        </SelectBox>
+      ))}
+      {show && <input type="search" aria-label="Title or company" placeholder="Title or company" maxLength={80} value={filters.q} onChange={(e) => onChange({ ...filters, q: e.target.value })} className={cx(fieldBase, "h-11", wide ? "max-w-[260px] flex-[1_1_180px]" : "!w-[calc(50%-6px)]")} />}
+      {active > 0 && <Button variant="quiet" onClick={() => onChange({ ...NO_FILTERS, sort: filters.sort })}>Clear filters</Button>}
+    </div>
   );
 }
 

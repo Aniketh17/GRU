@@ -14,7 +14,7 @@ const BASE = "Graduate role in Auckland, New Zealand, building data products for
 const add = async (title: string, description: string, n: number) => ((await (await call("/api/jobs", { json: { title, company: `Co${n}`, url: `https://example.com/v/${n}`, description }, cookie })).json()) as { id: number }).id;
 
 describe("verdicts in the job lists", () => {
-  it("Apply today shows Apply before Stretch, leaves Skip out, and Skipped by GRU lists it with the reason", async () => {
+  it("Apply today leaves Skip out, breaks a tie with Apply before Stretch, and Skipped by GRU lists it with the reason", async () => {
     await call("/api/resume-profiles", { json: { label: "r", text: RESUME }, cookie });
     const apply = await add("Graduate Data Engineer", BASE, 1);
     const stretch = await add("Graduate Data Engineer", `${BASE}\nApplicants must be NZ citizens or permanent residents only.`, 2);
@@ -32,6 +32,40 @@ describe("verdicts in the job lists", () => {
 
     const detail = (await (await call(`/api/jobs/${apply}`, { cookie })).json()) as { match: { verdict: { must: { status: string }[] } } };
     expect(detail.match.verdict.must.map((m) => m.status)).toEqual(["meets", "meets", "meets"]);
+  });
+
+  it("puts the highest score first whatever the verdict, and filters by score, date, place, source, work and words", async () => {
+    await call("/api/resume-profiles", { json: { label: "r", text: RESUME }, cookie });
+    const a = await add("Graduate Data Engineer", BASE, 11);
+    const b = await add("Graduate Data Analyst", BASE, 12);
+    const d = await add("Junior Developer", BASE, 13);
+    const now = Math.floor(Date.now() / 1000);
+    const set = (id: number, score: number, rank: number, job: string) => env.DB.batch([
+      env.DB.prepare("UPDATE job_matches SET score = ?, verdict_rank = ?, verdict = ? WHERE job_id = ?").bind(score, rank, rank ? "stretch" : "apply", id),
+      env.DB.prepare(`UPDATE jobs SET ${job} WHERE id = ?`).bind(id)]);
+    await set(a, 70, 0, `source = 'linkedin', location = 'Auckland (Hybrid)', first_seen_at = ${now - 20 * 86400}`);
+    await set(b, 92, 2, `source = 'seek', location = 'Wellington', posted_at = ${now - 2 * 86400}, first_seen_at = ${now}`);
+    await set(d, 81, 0, `source = 'greenhouse', location = 'Manukau', work_arrangement = 'remote', posted_at = ${now - 9 * 86400}, closing_at = ${now + 86400}`);
+    const ids = async (path: string) => ((await (await call(path, { cookie })).json()) as { items: { id: number }[] }).items.map((i) => i.id);
+    for (const base of ["/api/jobs/queue?", "/api/jobs?status=open&"]) {
+      expect(await ids(base)).toEqual([b, d, a]);
+      expect(await ids(`${base}sort=newest`)).toEqual([b, d, a]);
+      expect(await ids(`${base}sort=closing`)).toEqual([d, b, a]);
+      expect(await ids(`${base}min=80`)).toEqual([b, d]);
+      expect(await ids(`${base}days=7`)).toEqual([b]);
+      expect(await ids(`${base}place=auckland`)).toEqual([d, a]);
+      expect(await ids(`${base}source=seek`)).toEqual([b]);
+      expect(await ids(`${base}source=company`)).toEqual([d]);
+      expect(await ids(`${base}work=hybrid`)).toEqual([a]);
+      expect(await ids(`${base}q=analyst`)).toEqual([b]);
+      expect(await ids(`${base}min=80&place=auckland&days=14&sort=closing`)).toEqual([d]);
+      expect(await ids(`${base}q=${encodeURIComponent("100%' OR 1=1")}`)).toEqual([]);
+      expect(await ids(`${base}sort=nonsense&min=abc&place=mars`)).toEqual([b, d, a]);
+    }
+    await set(a, 40, 0, "source = 'linkedin'");
+    expect(await ids("/api/jobs?status=open")).toEqual([b, d]);
+    expect(await ids("/api/jobs?status=open&min=0")).toEqual([b, d, a]); // Other jobs can show low scores on request
+    expect(await ids("/api/jobs/queue?min=0")).toEqual([b, d]); // Apply today never does
   });
 
   it("changing the profile re-judges jobs", async () => {
