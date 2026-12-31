@@ -74,7 +74,8 @@ export function eventLabel(type: string, prev: Status | null): string {
     };
     return L[type.slice(6)] ?? "Email received";
   }
-  if (type.startsWith("muse:verdict:")) return "Classified by Muse from the email";
+  if (type.startsWith("muse:verdict:")) return "Muse read the email and filed it here";
+  if (type === "followed_up") return "You followed up";
   if (type === "interview_proposed") return "Interview details found in an email";
   if (type === "interview_scheduled_auto") return "Interview added to your calendar from an email";
   if (type === "interview_scheduled") return "Interview scheduled";
@@ -112,3 +113,33 @@ export function epochToDateTimeInput(epoch: number): string {
 }
 
 export const formatDateTime = (epoch: number): string => `${formatShort(epoch)} ${formatTime(epoch)}`;
+
+/** "12 minutes ago", for things that happen through the day. */
+export function formatAgo(epoch: number | null, now = Math.floor(Date.now() / 1000)): string {
+  if (!epoch) return "never";
+  const min = Math.floor(Math.max(0, now - epoch) / 60);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} minute${min === 1 ? "" : "s"} ago`;
+  const h = Math.floor(min / 60);
+  if (h < 12) return `${h} hour${h === 1 ? "" : "s"} ago`;
+  const rel = formatRelative(epoch, now);
+  return rel === "Today" ? `today at ${formatTime(epoch)}` : rel === "Yesterday" ? "yesterday" : rel;
+}
+const weekday = new Intl.DateTimeFormat("en-NZ", { timeZone: TZ, weekday: "long" });
+const weekdayShort = new Intl.DateTimeFormat("en-NZ", { timeZone: TZ, weekday: "short" });
+const dayNum = new Intl.DateTimeFormat("en-NZ", { timeZone: TZ, day: "numeric" });
+export const dayParts = (epoch: number): { day: string; week: string } => ({ day: dayNum.format(new Date(epoch * 1000)), week: weekdayShort.format(new Date(epoch * 1000)) });
+/** "today at 5:00 pm", "Saturday at 5:00 pm", "Tue 5 Jan at 10:00 am". */
+export function formatWhen(epoch: number, now = Math.floor(Date.now() / 1000)): string {
+  const d = -dayDiff(epoch, now);
+  const day = d === 0 ? "today" : d === 1 ? "tomorrow" : d > 1 && d < 7 ? weekday.format(new Date(epoch * 1000)) : `${weekdayShort.format(new Date(epoch * 1000))} ${formatShort(epoch)}`;
+  return `${day} at ${formatTime(epoch)}`;
+}
+
+const SKILL_CASE: Record<string, string> = {
+  sql: "SQL", aws: "AWS", gcp: "GCP", css: "CSS", html: "HTML", api: "API", apis: "APIs", rest: "REST", "rest api": "REST API", "rest apis": "REST APIs", "ci/cd": "CI/CD", nlp: "NLP", llm: "LLM", llms: "LLMs", etl: "ETL", ai: "AI", ml: "ML",
+  postgresql: "PostgreSQL", mysql: "MySQL", mongodb: "MongoDB", fastapi: "FastAPI", graphql: "GraphQL", javascript: "JavaScript", typescript: "TypeScript", "node.js": "Node.js", nodejs: "Node.js", pytorch: "PyTorch", tensorflow: "TensorFlow",
+  "scikit-learn": "scikit-learn", numpy: "NumPy", pytest: "pytest", pandas: "pandas", github: "GitHub", ".net": ".NET", php: "PHP", ios: "iOS", "power bi": "Power BI",
+};
+/** Skills are stored in lower case; show them the way people write them. */
+export const skillName = (k: string): string => SKILL_CASE[k.toLowerCase()] ?? k.replace(/^./, (c) => c.toUpperCase());

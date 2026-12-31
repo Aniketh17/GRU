@@ -94,7 +94,7 @@ test("screenshots at the review sizes, light and dark, with no horizontal scroll
   for (const theme of ["light", "dark"] as const) {
     await page.goto("/");
     await setTheme(page, theme);
-    await expect(page.getByRole("heading", { name: "Pipeline" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /applications?$/ })).toBeVisible();
     await expectNoHorizontalScroll(page);
     await shots(`today-${theme}`, page);
 
@@ -125,7 +125,8 @@ test("automatic theme follows Auckland time and switches at 18:30 without a relo
   await page.clock.runFor(15_000); // past 18:30
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   // Manual override sticks regardless of the clock.
-  await page.getByRole("button", { name: /^Theme: Auto/ }).click();
+  await page.goto("/settings");
+  await page.getByRole("radio", { name: "Light" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await page.clock.runFor(60 * 60_000);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");

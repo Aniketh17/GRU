@@ -81,13 +81,42 @@ export interface ReviewItem {
     suggested?: Status | null;
     reason?: string;
     company?: string | null;
+    /** "muse" when Muse read the email; the fields below come with it. */
+    source?: string;
+    confidence?: number;
+    app_id?: number | null;
+    create?: { company: string; role?: string } | null;
+    deadline_at?: number | null;
+    interview_at?: number | null;
+    interview_format?: string | null;
+    next_action?: string | null;
   } | null;
   context: {
     subject?: string;
     from?: string;
+    interview_link?: string | null;
+    interview_people?: string | null;
   } | null;
   createdAt: number;
   receivedAt: number | null;
+}
+
+/** One item on the list GRU shares with Muse (D-079). What `result` holds depends on `kind`. */
+export type MuseKind = "reply_check" | "interview_details" | "interview_prep" | "job_text" | "company_research";
+export interface MuseTask {
+  id: number; kind: MuseKind; app_id: number | null; job_id: number | null; interview_id: number | null; company: string; role: string | null;
+  status: "open" | "ready" | "done" | "none" | "used" | "dismissed" | "cancelled"; asked_by: string; created_at: number; done_at: number | null;
+  result: {
+    reply?: boolean; draft?: string | null; review_id?: number;
+    times?: number[]; format?: string | null; link?: string | null; people?: string | null;
+    source_url?: string;
+    summary?: string; points?: string[]; questions?: string[]; sources?: { title: string; url: string }[];
+  } | null;
+}
+export interface MuseChange { id: number; app_id: number; company: string; type: string; at: number; from: Status | null; undone: boolean; by: "muse" | "gru"; can_undo: boolean }
+export interface MuseData {
+  connected: boolean; last_seen: number | null; ready: MuseTask[]; waiting: MuseTask[]; answered: MuseTask[]; changes: MuseChange[];
+  accuracy: { right: number; changed: number }; week: { emails: number; jobs: number };
 }
 
 export interface RecentEvent {
@@ -244,7 +273,8 @@ export interface Agenda {
 export type ChatAction =
   | { type: "open_job" | "save_job" | "dismiss_job" | "mark_applied" | "open_application" | "open_mail"; id: number }
   | { type: "open_calendar" }
-  | { type: "create_task"; title: string; due?: string };
+  | { type: "create_task"; title: string; due?: string }
+  | { type: "ask_muse"; company: string; role?: string };
 
 export interface Weekly {
   jobs_from_alerts: number; rejections: number; offers: number; interviews_booked: number;
@@ -309,8 +339,12 @@ export const api = {
   connectMail: (email: string) => request<{ url: string }>("/api/mail/connect", "POST", { email }),
   disconnectMail: (email: string) => request<{ ok: true }>("/api/mail/disconnect", "POST", { email }),
   listReview: () => request<{ items: ReviewItem[] }>("/api/review"),
-  resolveReview: (id: number, data: { action: "confirm" | "dismiss"; appId?: number; status?: Status }) =>
-    request<{ ok: true }>(`/api/review/${id}/resolve`, "POST", data),
+  resolveReview: (id: number, data: { action: "confirm" | "dismiss" | "accept"; appId?: number; status?: Status }) =>
+    request<{ ok: true; app_id?: number | null }>(`/api/review/${id}/resolve`, "POST", data),
+  muse: () => request<MuseData>("/api/muse"),
+  museResults: (p: { app_id?: number; job_id?: number }) => request<{ items: MuseTask[] }>(`/api/muse/results?${p.app_id ? `app_id=${p.app_id}` : `job_id=${p.job_id ?? 0}`}`),
+  museAsk: (company: string, role?: string | null) => request<{ id: number }>("/api/muse/ask", "POST", { company, ...(role ? { role } : {}) }),
+  museTask: (id: number, d: { action: "sent" } | { action: "dismiss" } | { action: "pick"; start: number }) => request<{ ok: true }>(`/api/muse/tasks/${id}`, "POST", d),
   brief: () => request<Brief>("/api/brief"),
   checkin: () => request<Checkin>("/api/checkin/today"),
   saveCheckin: (d: { status: "completed" | "skipped"; today_focus?: string; applied_off_email?: boolean }) =>

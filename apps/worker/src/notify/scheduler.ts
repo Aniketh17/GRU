@@ -54,7 +54,7 @@ export async function runDailyLoopScheduler(
     }
   }
 
-  const send = (kind: "interview" | "debrief" | "task_due" | "jobs" | "weekly" | "network", key: string) =>
+  const send = (kind: "interview" | "debrief" | "task_due" | "jobs" | "weekly" | "network" | "found", key: string) =>
     sendOnce(db, env.NTFY_TOPIC, env.APP_ORIGIN, kind, key, now, fetchFn);
 
   // 2b. Interview reminders: 24 h and 2 h before (generic text), debrief nudge the morning after
@@ -75,7 +75,14 @@ export async function runDailyLoopScheduler(
     if (new Intl.DateTimeFormat("en-NZ", { timeZone: "Pacific/Auckland", weekday: "short" }).format(new Date(now * 1000)) === "Sun") await send("weekly", `weekly:${today}`);
 
     // 2c. Tasks due, and new job matches, at most once per day after the brief time
-    const due = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM tasks WHERE done_at IS NULL AND due_at IS NOT NULL AND due_at <= ?", now);
+    // What Muse found since the brief (or since 17:00) that waits for Ani: one ping, from GRU, once Muse has been quiet for 10 minutes.
+    const evening = minutes >= Math.max(17 * 60, briefMinutes);
+    const windowStart = now - (minutes - (evening ? Math.max(17 * 60, briefMinutes) : briefMinutes)) * 60;
+    const due = await db.first<{ n: number; found: number; found_at: number | null }>(
+      `SELECT (SELECT COUNT(*) FROM tasks WHERE done_at IS NULL AND due_at IS NOT NULL AND due_at <= ?1) AS n,
+         (SELECT COUNT(*) FROM review_queue WHERE resolved_at IS NULL AND muse_at >= ?2) + (SELECT COUNT(*) FROM muse_tasks WHERE status = 'ready' AND done_at >= ?2) AS found,
+         MAX(COALESCE((SELECT MAX(muse_at) FROM review_queue WHERE resolved_at IS NULL), 0), COALESCE((SELECT MAX(done_at) FROM muse_tasks WHERE status = 'ready'), 0)) AS found_at`, now, windowStart);
+    if ((due?.found ?? 0) > 0 && (due?.found_at ?? 0) <= now - 600) await send("found", `found:${today}:${evening ? "evening" : "day"}`);
     if ((due?.n ?? 0) > 0) await send("task_due", `task_due:${today}`);
     const follow = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM net_people WHERE next_followup_at IS NOT NULL AND next_followup_at <= ?", now);
     if ((follow?.n ?? 0) > 0) await send("network", `network:${today}`);

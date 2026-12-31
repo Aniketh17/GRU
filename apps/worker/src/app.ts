@@ -29,6 +29,7 @@ import { feedRoutes } from "./routes/feeds.ts";
 import { sayFeedRoutes, sayRoutes } from "./routes/say.ts";
 import { extAuth, extKeyRoutes, extRoutes, museAuth } from "./routes/ext.ts";
 import { museRoutes } from "./routes/muse.ts";
+import { museTaskRoutes } from "./routes/musetasks.ts";
 import { agendaRoutes, noteRoutes, taskRoutes } from "./routes/notes.ts";
 import { healthRoutes } from "./routes/health.ts";
 import { mailRoutes } from "./routes/mail.ts";
@@ -75,6 +76,7 @@ app.route("/api/network", networkRoutes);
 app.route("/api/insights", insightRoutes);
 app.route("/api/feeds", feedRoutes);
 app.route("/api/say", sayRoutes);
+app.route("/api/muse", museTaskRoutes);
 app.route("/api/ext-keys", extKeyRoutes);
 app.route("/ext", extRoutes); // GRU for Chrome: connection-key auth (extAuth), not the session
 app.route("/muse", museRoutes); // Muse agent: scoped connection-key auth (museAuth), not the session

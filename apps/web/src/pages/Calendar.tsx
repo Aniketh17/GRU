@@ -4,14 +4,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { Modal } from "../components/Dialog.tsx";
-import { ChevronLeft } from "../components/Icons.tsx";
+import { ChevronLeft, ChevronRight, PlusIcon } from "../components/Icons.tsx";
 import { useToast } from "../components/Toast.tsx";
-import { Button, Card, ErrorState, Field, PageHeader, Pill, Select, SkeletonRows, cx } from "../components/ui.tsx";
+import { Bead, Button, btnClass, Card, ErrorState, Field, PageHeader, Select, SkeletonRows, cx } from "../components/ui.tsx";
 import { api, type CalendarItem } from "../lib/api.ts";
-import { dateInputToEpoch, formatTime, localDateTimeToEpoch, localDay } from "../lib/format.ts";
+import { dateInputToEpoch, formatRelative, formatTime, localDateTimeToEpoch, localDay } from "../lib/format.ts";
 
-const DOT: Record<CalendarItem["kind"], string> = { interview: "bg-accent", deadline: "bg-amber", task: "bg-line-strong", closing: "bg-blue" };
-const KIND_LABEL: Record<CalendarItem["kind"], string> = { interview: "Interview", deadline: "Deadline", task: "Task", closing: "Closing" };
+const DOT: Record<CalendarItem["kind"], string> = { interview: "bg-purple", deadline: "bg-amber", task: "bg-accent", closing: "bg-blue" };
+const KIND_LABEL: Record<CalendarItem["kind"], string> = { interview: "Interview", deadline: "Deadline", task: "Task", closing: "Last day to apply" };
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 const monthLabel = (y: number, m: number) => new Intl.DateTimeFormat("en-NZ", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(y, m, 1)));
@@ -50,74 +50,97 @@ export function CalendarPage() {
   const step = (n: number) => setYm((c) => { const d = new Date(Date.UTC(c.y, c.m + n, 1)); return { y: d.getUTCFullYear(), m: d.getUTCMonth() }; });
   const list = (byDay.get(selected) ?? []).slice().sort((a, b) => Number(b.all_day) - Number(a.all_day) || a.start - b.start);
 
+  const agenda = useQuery({ queryKey: ["agenda"], queryFn: api.agenda });
+  const tasks = agenda.data ? [...agenda.data.overdue, ...agenda.data.today, ...agenda.data.upcoming, ...agenda.data.someday] : [];
+  const items = q.data?.items ?? [];
+
   return (
-    <div className="mx-auto flex w-full max-w-[860px] flex-col gap-4">
+    <>
       <PageHeader
         title="Calendar"
-        subtitle="Interviews, deadlines from your emails, tasks and closing dates, with meeting links."
-        actions={<><Button size="sm" onClick={() => { setYm({ y: ty, m: tm }); setSelected(today); }}>Today</Button><Button size="sm" variant="primary" onClick={() => setAdding(true)}>Add event</Button></>}
+        subtitle="Interviews, deadlines and closing dates. GRU fills this in from your email."
+        actions={<><Button onClick={() => { setYm({ y: ty, m: tm }); setSelected(today); }}>Today</Button><Button variant="primary" onClick={() => setAdding(true)}><PlusIcon size={16} />Add event</Button></>}
       />
-      <Card className="p-3 sm:p-4">
-        <div className="mb-2 flex items-center justify-between">
-          <Button size="sm" variant="quiet" aria-label="Previous month" onClick={() => step(-1)}><ChevronLeft size={16} /></Button>
-          <h2 className="m-0 text-[15px] font-semibold">{monthLabel(ym.y, ym.m)}</h2>
-          <Button size="sm" variant="quiet" aria-label="Next month" onClick={() => step(1)}><ChevronLeft size={16} className="rotate-180" /></Button>
-        </div>
-        <div className="grid grid-cols-7 text-center text-[11px] font-semibold text-muted">{WEEKDAYS.map((w) => <span key={w} className="py-1">{w}</span>)}</div>
-        <div className="grid grid-cols-7 gap-px overflow-hidden rounded-lg bg-line">
-          {days.map((d) => {
-            const items = byDay.get(d) ?? [];
-            const inMonth = Number(d.slice(5, 7)) - 1 === ym.m;
-            return (
-              <button
-                key={d}
-                type="button"
-                aria-label={`${dayLabel(d)}${items.length ? `, ${items.length} item${items.length === 1 ? "" : "s"}` : ""}`}
-                aria-pressed={d === selected}
-                onClick={() => setSelected(d)}
-                className={cx("flex min-h-[52px] cursor-pointer flex-col items-center gap-1 bg-surface px-1 py-1.5 sm:min-h-[64px]", !inMonth && "opacity-45", d === selected && "outline-2 outline-accent -outline-offset-2")}
-              >
-                <span className={cx("grid size-6 place-items-center rounded-full text-[12.5px] tabular-nums", d === today && "bg-accent font-semibold text-accent-ink")}>{Number(d.slice(8))}</span>
-                <span className="flex flex-wrap justify-center gap-0.5">
-                  {items.slice(0, 4).map((it) => <span key={it.key} className={cx("size-1.5 rounded-full", DOT[it.kind], it.state === "done" && "opacity-40")} />)}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </Card>
-
-      <Card className="overflow-hidden">
-        <div className="flex items-center justify-between px-5 pt-4 pb-2"><h2 className="m-0 text-[15px] font-semibold">{dayLabel(selected)}</h2><Link to="/agenda" className="text-[13px] font-medium text-accent-text no-underline">Task list →</Link></div>
-        {q.isPending ? <SkeletonRows rows={2} label="Loading calendar" /> : q.isError ? <ErrorState onRetry={() => q.refetch()} /> : list.length === 0 ? (
-          <p className="m-0 px-5 pb-4 text-[13px] text-muted">Nothing on this day.</p>
-        ) : (
-          <ul className="m-0 list-none p-0">
-            {list.map((it) => (
-              <li key={it.key} className="flex flex-col gap-2 border-t border-line px-5 py-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className={cx("m-0 font-medium", it.state === "done" && "text-muted line-through")}>{it.title}</p>
-                    <p className="m-0 text-[12.5px] text-muted">{it.all_day ? "All day" : formatTime(it.start)}{it.state === "proposed" ? " · found in an email, please confirm" : ""}</p>
-                  </div>
-                  <Pill tone={it.kind === "interview" ? "accent" : it.kind === "deadline" ? "amber" : "neutral"}>{KIND_LABEL[it.kind]}</Pill>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {it.link && <a href={it.link.url} target="_blank" rel="noopener noreferrer" className="inline-flex h-8 items-center rounded-[10px] bg-accent px-3 text-[12.5px] font-semibold text-accent-ink no-underline">Join {it.link.kind} ↗</a>}
-                  {it.app_id && <Link to={`/applications/${it.app_id}`} className="inline-flex h-8 items-center rounded-[10px] border border-line px-3 text-[12.5px] font-medium text-ink no-underline hover:bg-sunken">Open application</Link>}
-                  {it.job_id && <Link to="/applications?tab=other" className="inline-flex h-8 items-center rounded-[10px] border border-line px-3 text-[12.5px] font-medium text-ink no-underline hover:bg-sunken">Open jobs</Link>}
-                  {it.kind === "deadline" && <Button size="sm" onClick={() => doneDeadline.mutate({ id: it.ref_id, done: it.state !== "done" })}>{it.state === "done" ? "Undo done" : "Mark done"}</Button>}
-                  {it.kind === "task" && it.state !== "done" && <Button size="sm" onClick={() => doneTask.mutate(it.ref_id)}>Done</Button>}
-                </div>
-              </li>
-            ))}
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <Card className="p-3 sm:p-6">
+          <div className="mb-3 flex items-center justify-between gap-3 px-1">
+            <h2 className="h-item m-0 !text-[25px]">{monthLabel(ym.y, ym.m)}</h2>
+            <div className="flex gap-2.5">
+              <Button className="!w-11 !px-0" aria-label="Previous month" onClick={() => step(-1)}><ChevronLeft size={17} /></Button>
+              <Button className="!w-11 !px-0" aria-label="Next month" onClick={() => step(1)}><ChevronRight size={17} /></Button>
+            </div>
+          </div>
+          <div className="grid grid-cols-7 text-muted">{WEEKDAYS.map((w) => <span key={w} className="py-2 text-center text-[14px] lg:pl-2.5 lg:text-left">{w}</span>)}</div>
+          <div className="grid grid-cols-7">
+            {days.map((d) => {
+              const list = byDay.get(d) ?? [];
+              const inMonth = Number(d.slice(5, 7)) - 1 === ym.m;
+              return (
+                <button
+                  key={d} type="button" aria-pressed={d === selected} onClick={() => setSelected(d)}
+                  aria-label={`${dayLabel(d)}${list.length ? `, ${list.length} item${list.length === 1 ? "" : "s"}` : ""}`}
+                  className={cx("flex min-h-[52px] min-w-0 cursor-pointer flex-col items-center gap-1 rounded-[14px] p-1.5 lg:min-h-[96px] lg:items-stretch lg:p-2", d === selected ? "well" : "hover:bg-line", !inMonth && "text-muted opacity-60")}
+                >
+                  <span className={cx("grid size-7 place-items-center rounded-full text-[15px] tabular-nums", d === today && "akey font-semibold")}>{Number(d.slice(8))}</span>
+                  <span className="flex gap-1 lg:hidden">{list.slice(0, 3).map((it) => <Bead key={it.key} tone={DOT[it.kind]} className="!size-[7px]" />)}</span>
+                  <span className="hidden min-w-0 flex-col gap-0.5 text-left lg:flex">
+                    {list.slice(0, 2).map((it) => <span key={it.key} className={cx("flex min-w-0 items-center gap-1.5 text-[13.5px] leading-tight", it.state === "done" && "text-muted line-through")}><Bead tone={DOT[it.kind]} className="!size-[7px]" /><span className="truncate">{it.kind === "interview" ? (it.company ?? it.title) : it.title}</span></span>)}
+                    {list.length > 2 && <span className="text-[13.5px] text-muted">{list.length - 2} more</span>}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <ul className="m-0 mt-3 flex list-none flex-wrap gap-x-5 gap-y-1 border-t border-line px-1 pt-4 pb-0 text-muted">
+            {(Object.keys(DOT) as CalendarItem["kind"][]).map((k) => <li key={k} className="flex items-center gap-2"><Bead tone={DOT[k]} />{KIND_LABEL[k]}</li>)}
           </ul>
-        )}
-      </Card>
+        </Card>
+
+        <div className="flex min-w-0 flex-col gap-6">
+          <Card className="p-5 sm:p-6" aria-live="polite">
+            <h2 className="h-sec m-0 mb-3">{dayLabel(selected)}</h2>
+            {q.isPending ? <SkeletonRows rows={2} label="Loading calendar" /> : q.isError ? <ErrorState onRetry={() => q.refetch()} /> : list.length === 0 ? (
+              <p className="m-0 border-t border-line pt-4 text-muted">Nothing on this day.{items.length === 0 ? " Interviews and deadlines appear here as they arrive." : ""}</p>
+            ) : (
+              <ul className="m-0 list-none p-0">
+                {list.map((it) => (
+                  <li key={it.key} className="flex flex-col gap-3 border-t border-line py-4 last:pb-0">
+                    <div className="flex gap-3">
+                      <Bead tone={DOT[it.kind]} className="mt-[7px]" />
+                      <div className="min-w-0">
+                        <p className={cx("m-0 text-[16px] font-semibold break-words", it.state === "done" && "text-muted line-through")}>{it.title}</p>
+                        <p className="m-0 text-muted">{KIND_LABEL[it.kind]}, {it.all_day ? "all day" : formatTime(it.start)}</p>
+                        {it.state === "proposed" && <p className="m-0 text-amber-text">Found in an email. Please check it.</p>}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2.5 pl-[21px]">
+                      {it.link && <a href={it.link.url} target="_blank" rel="noopener noreferrer" className={btnClass("primary", "sm")}>Join {it.link.kind}</a>}
+                      {it.app_id && <Link to={`/applications/${it.app_id}?status=all`} className={btnClass("secondary", "sm")}>Open application</Link>}
+                      {it.job_id && <Link to={`/jobs/${it.job_id}`} className={btnClass("secondary", "sm")}>Open job</Link>}
+                      {it.kind === "deadline" && <Button size="sm" onClick={() => doneDeadline.mutate({ id: it.ref_id, done: it.state !== "done" })}>{it.state === "done" ? "Not done" : "Mark done"}</Button>}
+                      {it.kind === "task" && it.state !== "done" && <Button size="sm" onClick={() => doneTask.mutate(it.ref_id)}>Mark done</Button>}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+          <Card className="p-5 sm:p-6">
+            <div className="mb-3 flex items-baseline justify-between gap-4"><h2 className="h-sec m-0">Tasks</h2><Link to="/agenda" className="lnk">All tasks</Link></div>
+            {tasks.length === 0 ? <p className="m-0 border-t border-line pt-4 text-muted">Nothing to do.</p> : tasks.slice(0, 5).map((t) => (
+              <label key={t.id} className="flex min-h-11 cursor-pointer items-center gap-3 border-t border-line py-2.5">
+                <input type="checkbox" checked={false} onChange={() => doneTask.mutate(t.id)} aria-label={`Complete ${t.title}`} />
+                <span className="min-w-0 flex-1 font-medium break-words">{t.title}</span>
+                {t.due_at && <span className="flex-none text-muted">{formatRelative(t.due_at)}</span>}
+              </label>
+            ))}
+          </Card>
+        </div>
+      </div>
 
       <FeedCard />
       {adding && <AddEvent defaultDate={selected} onClose={() => setAdding(false)} onDone={refresh} />}
-    </div>
+    </>
   );
 }
 
@@ -128,22 +151,18 @@ function FeedCard() {
   const reset = useMutation({ mutationFn: api.resetCalendarFeed, onSuccess: (d) => { qc.setQueryData(["calendar-feed"], d); toast({ text: "New link created. The old one no longer works." }); } });
   const url = feed.data?.url ?? "";
   return (
-    <Card className="flex flex-col gap-3 p-5" aria-labelledby="cal-feed">
-      <div>
-        <h2 id="cal-feed" className="m-0 text-[15px] font-semibold">Show these in your phone’s calendar</h2>
-        <p className="m-0 text-[12.5px] text-muted">A private link that Apple or Google Calendar can subscribe to, so interviews (with their meeting links), deadlines and tasks appear alongside everything else and stay up to date. GRU never gets access to your calendar.</p>
+    <Card className="flex flex-wrap items-start justify-between gap-6 p-5 sm:p-6" aria-labelledby="cal-feed">
+      <div className="max-w-[58ch] min-w-0 flex-[1_1_320px]">
+        <h2 id="cal-feed" className="h-sec m-0">See this in your phone’s calendar</h2>
+        <p className="m-0 mt-1 text-muted">Apple or Google Calendar can follow a private link, so interviews and deadlines show up next to everything else. Anyone with the link can see your event titles, so keep it to yourself.</p>
+        <button type="button" className="lnk mt-2 min-h-11 cursor-pointer" onClick={() => reset.mutate()} disabled={reset.isPending}>Make a new link and turn the old one off</button>
       </div>
       {url && (
-        <>
-          <div className="flex flex-wrap gap-2">
-            <a href={url.replace(/^https?:/, "webcal:")} className="inline-flex h-9 items-center rounded-[10px] bg-accent px-3.5 text-[13px] font-semibold text-accent-ink no-underline">Subscribe in Apple Calendar</a>
-            <Button onClick={() => { void navigator.clipboard?.writeText(url); toast({ text: "Link copied. In Google Calendar: Add calendar → From URL." }); }}>Copy link for Google Calendar</Button>
-          </div>
-          <p className="m-0 text-[12px] break-all text-muted">{url}</p>
-        </>
+        <div className="flex flex-wrap gap-3">
+          <a href={url.replace(/^https?:/, "webcal:")} className={btnClass()}>Add to Apple Calendar</a>
+          <Button onClick={() => { void navigator.clipboard?.writeText(url).then(() => toast({ text: "Link copied. In Google Calendar choose Add calendar, then From URL." })).catch(() => toast({ text: "Couldn’t copy" })); }}>Copy link for Google</Button>
+        </div>
       )}
-      <p className="m-0 text-[12px] text-muted">Anyone with this link can see your event titles, so keep it private. Your calendar provider fetches it from its servers, so company names and meeting links pass through them. You can create a new link at any time.</p>
-      <div><Button size="sm" variant="quiet" onClick={() => reset.mutate()} disabled={reset.isPending}>Create a new link (disables the old one)</Button></div>
     </Card>
   );
 }

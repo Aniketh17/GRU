@@ -168,3 +168,211 @@ describe("Muse 'not job related'", () => {
     expect(await env.DB.prepare("SELECT ignored FROM emails_seen WHERE gmail_id = 'm1'").first()).toEqual({ ignored: 0 });
   });
 });
+
+// ---------------------------------------------------------------- GRU and Muse as one (D-079)
+const EVIDENCE = "We would love to meet you next Tuesday at ten.";
+const api = (path: string, json?: unknown, method?: string) => call(`/api${path}`, { cookie, ...(json ? { json } : {}), ...(method ? { method } : {}) });
+const one = <T,>(sql: string, ...p: unknown[]) => env.DB.prepare(sql).bind(...p).first<T>();
+const tasksFor = async (key: string) => ((await (await muse(key, "/tasks")).json()) as { items: { id: number; kind: string; company: string; role: string | null }[] }).items;
+const quietApp = async (company: string) => (await env.DB.prepare(
+  "INSERT INTO applications (company, company_norm, role, source, status, applied_at, last_event_at, created_at, updated_at, notes_enc) VALUES (?, ?, 'Analyst', 'manual', 'applied', ?1 + 0, ?3, ?3, ?3, 'secret-notes') RETURNING id".replace("?1 + 0", "?3"),
+).bind(company, company.toLowerCase(), NOW - 20 * 86400).first<{ id: number }>())!.id;
+
+describe("Muse: one tap applies the whole suggestion", () => {
+  afterEach(async () => { await env.DB.batch(["muse_tasks", "interviews", "notifications_sent"].map((t) => env.DB.prepare(`DELETE FROM ${t}`))); });
+
+  it("an interview: status, calendar entry, link and names, only after Ani confirms", async () => {
+    const key = await newKey("muse");
+    const { appId, reviewId } = await seed();
+    const start = NOW + 5 * 86400;
+    await muse(key, `/review/${reviewId}/verdict`, {
+      class: "interview", confidence: 0.97, evidence_quote: EVIDENCE, interview_at: start, interview_format: "video",
+      interview_link: "https://meet.google.com/abc-defg-hij", interview_people: "Priya, team lead", deadline_at: NOW + 86400, next_action: "Reply to confirm",
+    });
+    expect(await one("SELECT COUNT(*) AS n FROM interviews")).toEqual({ n: 0 });
+    // Link and names are email content: encrypted, never in the plaintext proposal.
+    const raw = await one<{ proposal_json: string; context_enc: string }>("SELECT proposal_json, context_enc FROM review_queue WHERE id = ?", reviewId);
+    expect(raw!.proposal_json).not.toMatch(/meet\.google|Priya/);
+    expect(raw!.context_enc).not.toMatch(/meet\.google|Priya/);
+    const list = (await (await api("/review")).json()) as { items: { context: Record<string, string>; proposal: Record<string, unknown> }[] };
+    expect(list.items[0]?.context.interview_people).toBe("Priya, team lead");
+    expect(list.items[0]?.proposal.interview_at).toBe(start);
+
+    expect((await api(`/review/${reviewId}/resolve`, { action: "accept" })).status).toBe(200);
+    expect(await one("SELECT status, next_action FROM applications WHERE id = ?", appId)).toEqual({ status: "interview", next_action: "Reply to confirm" });
+    const iv = (await (await api(`/interviews?app_id=${appId}`)).json()) as { items: { start_utc: number; state: string; link: { url: string; kind: string }; prep: string; format: string }[] };
+    expect(iv.items).toHaveLength(1);
+    expect(iv.items[0]).toMatchObject({ start_utc: start, state: "scheduled", format: "video", prep: "With: Priya, team lead", link: { url: "https://meet.google.com/abc-defg-hij", kind: "Google Meet" } });
+    expect(await one("SELECT kind FROM deadlines WHERE app_id = ?", appId)).toEqual({ kind: "interview_reply" });
+    expect(await one("SELECT resolution, context_enc FROM review_queue WHERE id = ?", reviewId)).toEqual({ resolution: "muse_ok:interview", context_enc: null });
+    expect((await api(`/review/${reviewId}/resolve`, { action: "accept" })).status).toBe(409);
+  });
+
+  it("completes an interview GRU already proposed instead of adding a second one, and keeps Ani's prep notes", async () => {
+    const key = await newKey("muse");
+    const { appId, reviewId } = await seed();
+    await env.DB.prepare("INSERT INTO interviews (app_id, state, prep_enc, created_at, updated_at) VALUES (?, 'proposed', 'mine', ?, ?)").bind(appId, NOW, NOW).run();
+    await muse(key, `/review/${reviewId}/verdict`, { class: "interview", confidence: 0.9, evidence_quote: EVIDENCE, interview_at: NOW + 86400, interview_people: "Sam" });
+    await api(`/review/${reviewId}/resolve`, { action: "accept" });
+    expect(await one("SELECT COUNT(*) AS n, MAX(state) AS state, MAX(prep_enc) AS prep FROM interviews")).toEqual({ n: 1, state: "scheduled", prep: "mine" });
+  });
+
+  it("recruiter and 'not a job' can be confirmed; a recruiter message never creates an application", async () => {
+    const key = await newKey("muse");
+    const { reviewId } = await seed();
+    await env.DB.prepare("UPDATE review_queue SET app_id = NULL").run();
+    await muse(key, `/review/${reviewId}/verdict`, { class: "recruiter", confidence: 0.9, evidence_quote: EVIDENCE, create: { company: "Recruit Co" } });
+    expect((await api(`/review/${reviewId}/resolve`, { action: "accept" })).status).toBe(200);
+    expect(await one("SELECT COUNT(*) AS n FROM applications")).toEqual({ n: 1 });
+    await env.DB.prepare("UPDATE review_queue SET resolved_at = NULL").run();
+    await muse(key, `/review/${reviewId}/verdict`, { class: "not_job", confidence: 0.99, evidence_quote: EVIDENCE });
+    expect((await api(`/review/${reviewId}/resolve`, { action: "accept" })).status).toBe(200);
+    expect(await one("SELECT ignored, user_class FROM emails_seen WHERE gmail_id = 'm1'")).toEqual({ ignored: 1, user_class: "not_job" });
+  });
+
+  it("asks which application when it is not known, and can create the one Muse proposed", async () => {
+    const key = await newKey("muse");
+    const { reviewId } = await seed();
+    await env.DB.prepare("UPDATE review_queue SET app_id = NULL").run();
+    await muse(key, `/review/${reviewId}/verdict`, { class: "interview", confidence: 0.9, evidence_quote: EVIDENCE });
+    expect((await api(`/review/${reviewId}/resolve`, { action: "accept" })).status).toBe(409);
+    await muse(key, `/review/${reviewId}/verdict`, { class: "interview", confidence: 0.9, evidence_quote: EVIDENCE, create: { company: "Newco", role: "Tester" } });
+    expect((await api(`/review/${reviewId}/resolve`, { action: "accept" })).status).toBe(200);
+    expect(await one("SELECT status, role FROM applications WHERE company = 'Newco'")).toEqual({ status: "interview", role: "Tester" });
+  });
+
+  it("accept only works on Muse's suggestions, and Muse's own status changes can be undone", async () => {
+    const key = await newKey("muse");
+    const { appId, reviewId } = await seed();
+    expect((await api(`/review/${reviewId}/resolve`, { action: "accept" })).status).toBe(409);
+    await muse(key, `/review/${reviewId}/verdict`, { class: "assessment", confidence: 0.96, evidence_quote: EVIDENCE });
+    const done = (await (await api("/muse")).json()) as { changes: { id: number; by: string; can_undo: boolean; company: string }[] };
+    expect(done.changes).toHaveLength(1);
+    expect(done.changes[0]).toMatchObject({ by: "muse", can_undo: true, company: "Acme" });
+    expect((await api(`/events/${done.changes[0]!.id}/undo`, {})).status).toBe(200);
+    expect(await one("SELECT status FROM applications WHERE id = ?", appId)).toEqual({ status: "applied" });
+  });
+});
+
+describe("Muse: the shared to-do list", () => {
+  afterEach(async () => { await env.DB.batch(["muse_tasks", "interviews", "resume_profiles"].map((t) => env.DB.prepare(`DELETE FROM ${t}`))); });
+
+  it("is scoped, planned once, private, and drops work that no longer matters", async () => {
+    const key = await newKey("muse");
+    expect((await call("/muse/tasks", {})).status).toBe(401);
+    expect((await call("/api/muse", {})).status).toBe(401);
+    expect((await call("/api/muse", { headers: { Authorization: `Bearer ${key}` } })).status).toBe(401);
+    const id = await quietApp("Quiet Co");
+    const first = await tasksFor(key);
+    expect(first.map((t) => t.kind)).toEqual(["reply_check"]);
+    expect(await tasksFor(key)).toEqual(first);
+    expect(JSON.stringify(await (await muse(key, "/tasks")).json())).not.toContain("secret-notes");
+    await env.DB.prepare("UPDATE applications SET status = 'rejected' WHERE id = ?").bind(id).run();
+    expect(await tasksFor(key)).toEqual([]);
+    expect(await one("SELECT status FROM muse_tasks")).toEqual({ status: "cancelled" });
+  });
+
+  it("no reply: a plain draft waits for Ani; the draft is encrypted and 'I sent it' restarts the clock", async () => {
+    const key = await newKey("muse");
+    const id = await quietApp("Quiet Co");
+    const [t] = await tasksFor(key);
+    expect((await muse(key, `/tasks/${t!.id}/result`, { found: false, draft: "I hope this email finds you well. I am thrilled to follow up on my application." })).status).toBe(422);
+    const ok = await muse(key, `/tasks/${t!.id}/result`, { found: false, draft: "Hi, I applied for the Analyst role three weeks ago — is there any news on timing?" });
+    expect(await ok.json()).toEqual({ ok: true, status: "ready" });
+    expect((await one<{ result_enc: string }>("SELECT result_enc FROM muse_tasks"))!.result_enc).not.toContain("Analyst role");
+    const a = (await (await api("/muse")).json()) as { connected: boolean; ready: { id: number; result: { draft: string } }[] };
+    expect(a.connected).toBe(true);
+    expect(a.ready[0]?.result.draft).toBe("Hi, I applied for the Analyst role three weeks ago, is there any news on timing?");
+    expect((await api(`/muse/tasks/${t!.id}`, { action: "sent" })).status).toBe(200);
+    expect((await one<{ last_event_at: number }>("SELECT last_event_at FROM applications WHERE id = ?", id))!.last_event_at).toBeGreaterThan(NOW - 60);
+    expect((await api(`/muse/tasks/${t!.id}`, { action: "sent" })).status).toBe(409);
+    expect((await muse(key, `/tasks/${t!.id}/result`, { found: false })).status).toBe(409);
+  });
+
+  it("a missed reply becomes a review item and changes nothing by itself", async () => {
+    const key = await newKey("muse");
+    const id = await quietApp("Quiet Co");
+    const [t] = await tasksFor(key);
+    await muse(key, `/tasks/${t!.id}/result`, { found: true, class: "assessment", confidence: 0.99, evidence_quote: "Please complete our online test this week.", deadline_at: NOW + 3 * 86400 });
+    expect(await one("SELECT status FROM applications WHERE id = ?", id)).toEqual({ status: "applied" });
+    const item = await one<{ id: number; app_id: number }>("SELECT id, app_id FROM review_queue WHERE resolved_at IS NULL");
+    expect(item?.app_id).toBe(id);
+    expect((await api(`/review/${item!.id}/resolve`, { action: "accept" })).status).toBe(200);
+    expect(await one("SELECT status FROM applications WHERE id = ?", id)).toEqual({ status: "assessment" });
+    expect(await one("SELECT kind FROM deadlines WHERE app_id = ?", id)).toEqual({ kind: "assessment" });
+  });
+
+  it("interview times: Ani picks one of the offered slots", async () => {
+    const key = await newKey("muse");
+    const { appId } = await seed();
+    await env.DB.prepare("INSERT INTO interviews (app_id, state, created_at, updated_at) VALUES (?, 'proposed', ?, ?)").bind(appId, NOW, NOW).run();
+    await env.DB.prepare("INSERT INTO events (app_id, type, at, account_id, gmail_id, created_at) VALUES (?, 'email:interview_invite', ?, 1, 'm1', ?)").bind(appId, NOW, NOW).run();
+    const t = (await tasksFor(key)).find((x) => x.kind === "interview_details") as { id: number; gmail_id?: string };
+    expect(t.gmail_id).toBe("m1");
+    const a = NOW + 2 * 86400;
+    expect((await muse(key, `/tasks/${t.id}/result`, { found: true, times: [NOW - 5] })).status).toBe(422);
+    await muse(key, `/tasks/${t.id}/result`, { found: true, times: [a, a + 7200], link: "https://company.zoom.us/j/1" });
+    expect((await api(`/muse/tasks/${t.id}`, { action: "pick", start: a + 5 })).status).toBe(400);
+    expect((await api(`/muse/tasks/${t.id}`, { action: "pick", start: a + 7200 })).status).toBe(200);
+    expect(await one("SELECT COUNT(*) AS n, MAX(state) AS s, MAX(start_utc) AS at FROM interviews")).toEqual({ n: 1, s: "scheduled", at: a + 7200 });
+    expect(await one("SELECT status FROM applications WHERE id = ?", appId)).toEqual({ status: "interview" });
+    // A confirmed interview soon is worth preparing for.
+    expect((await tasksFor(key)).map((x) => x.kind)).toEqual(["interview_prep"]);
+  });
+
+  it("job text: company site only, must be that job, encrypted, scored, and Ani's own text wins", async () => {
+    const key = await newKey("muse");
+    await api("/resume-profiles", { label: "R", text: "Data analyst with Python and SQL. Built reports in Python for two years at a synthetic company." });
+    const job = async (title: string) => (await env.DB.prepare("INSERT INTO jobs (source, title, company, company_norm, status, first_seen_at, last_seen_at, created_at, updated_at) VALUES ('seek', ?, 'Kiwi Co', 'kiwi', 'new', ?2, ?2, ?2, ?2) RETURNING id").bind(title, NOW).first<{ id: number }>())!.id;
+    const id = await job("Data Analyst");
+    const [t] = await tasksFor(key);
+    const text = `Data Analyst at Kiwi Co. ${"You will use Python and SQL to answer questions for the team. ".repeat(6)}`;
+    const send = (tid: number, description: string, source_url: string) => muse(key, `/tasks/${tid}/result`, { found: true, description, source_url });
+    expect(await (await send(t!.id, text, "https://www.seek.co.nz/job/1")).json()).toEqual({ error: "company_site_only" });
+    expect(await (await send(t!.id, "Barista wanted for a busy cafe. ".repeat(10), "https://kiwico.example/jobs/1")).json()).toEqual({ error: "not_this_job" });
+    expect((await send(t!.id, text, "https://kiwico.example/jobs/1")).status).toBe(200);
+    expect((await one<{ d: string }>("SELECT description_enc AS d FROM jobs WHERE id = ?", id))!.d).not.toContain("Kiwi");
+    expect((await one<{ verdict: string | null }>("SELECT verdict FROM job_matches WHERE job_id = ?", id))?.verdict).toBeTruthy();
+    const id2 = await job("Reporting Analyst");
+    const t2 = (await tasksFor(key))[0]!;
+    await api(`/jobs/${id2}/description`, { description: "Ani pasted this text for the Reporting Analyst job." }, "PUT");
+    await send(t2.id, text.replace("Data", "Reporting"), "https://kiwico.example/jobs/2");
+    expect(((await (await api(`/jobs/${id2}`)).json()) as { description: string }).description).toBe("Ani pasted this text for the Reporting Analyst job.");
+  });
+
+  it("research on request: needs a connection, first in the list, sources required, shown where it belongs", async () => {
+    expect((await api("/muse/ask", { company: "Acme" })).status).toBe(409);
+    const key = await newKey("muse");
+    const { appId } = await seed();
+    expect((await api("/muse/ask", { company: "Acme", role: "Engineer" })).status).toBe(201);
+    await api("/muse/ask", { company: "ACME" }); // same company, same day: one task
+    await quietApp("Quiet Co");
+    const list = await tasksFor(key);
+    expect(list.map((x) => x.kind)).toEqual(["company_research", "reply_check"]);
+    const body = { found: true, summary: "Acme makes synthetic widgets for tests.", points: ["Twelve people in Auckland"], questions: ["Why widgets?"] };
+    expect((await muse(key, `/tasks/${list[0]!.id}/result`, body)).status).toBe(400);
+    expect((await muse(key, `/tasks/${list[0]!.id}/result`, { ...body, sources: [{ title: "x", url: "javascript:alert(1)" }] })).status).toBe(400);
+    expect((await muse(key, `/tasks/${list[0]!.id}/result`, { ...body, sources: [{ title: "Acme", url: "https://acme.example/about" }] })).status).toBe(200);
+    const r = (await (await api(`/muse/results?app_id=${appId}`)).json()) as { items: { result: { summary: string } }[] };
+    expect(r.items[0]?.result.summary).toBe(body.summary);
+  });
+});
+
+describe("Muse: GRU sends the one notification", () => {
+  it("pings once, generically, after Muse has gone quiet", async () => {
+    const { runDailyLoopScheduler } = await import("../../apps/worker/src/notify/scheduler.ts");
+    const { Db } = await import("../../apps/worker/src/db/client.ts");
+    const now = Math.floor(Date.UTC(2026, 6, 1, 7, 30) / 1000); // 19:30 in Auckland
+    const sent: string[] = [];
+    const f = (async (_u: unknown, init?: RequestInit) => { sent.push(String(init?.body)); return new Response("ok"); }) as unknown as typeof fetch;
+    const run = (at: number) => runDailyLoopScheduler({ ...env, NTFY_TOPIC: "t", APP_ORIGIN: "http://localhost:8787" } as never, new Db(env.DB), at, f);
+    await env.DB.prepare("INSERT INTO review_queue (kind, created_at, muse_at) VALUES ('classify', ?1, ?1)").bind(now - 60).run();
+    const mine = () => sent.filter((x) => x.includes("needs a look")).length;
+    await run(now);
+    expect(mine()).toBe(0); // Muse may still be working
+    await run(now + 900);
+    await run(now + 1200);
+    expect(mine()).toBe(1);
+    await env.DB.prepare("DELETE FROM notifications_sent").run();
+  });
+});

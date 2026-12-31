@@ -1,7 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { applyTheme, readPref, resolveTheme, startThemeController, writePref, type Theme, type ThemePref } from "../lib/theme.ts";
-import { AutoIcon, MoonIcon, SunIcon } from "./Icons.tsx";
-import { cx } from "./ui.tsx";
+import { Segmented } from "./ui.tsx";
 
 interface ThemeState {
   pref: ThemePref;
@@ -36,26 +35,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   return <ThemeContext.Provider value={{ pref, theme, setPref }}>{children}</ThemeContext.Provider>;
 }
 
-const NEXT: Record<ThemePref, ThemePref> = { auto: "light", light: "dark", dark: "auto" };
-const LABEL: Record<ThemePref, string> = { auto: "Auto", light: "Light", dark: "Dark" };
-
-/** Quick toggle: cycles Auto → Light → Dark. Full selector lives in Settings. */
-export function ThemeToggle({ compact }: { compact?: boolean }) {
+/** Automatic follows Auckland time. The same control appears in Settings and on the phone's More page. */
+export function ThemePicker() {
   const { pref, setPref } = useTheme();
-  const Icon = pref === "auto" ? AutoIcon : pref === "light" ? SunIcon : MoonIcon;
-  return (
-    <button
-      type="button"
-      onClick={() => setPref(NEXT[pref])}
-      aria-label={`Theme: ${LABEL[pref]}. Switch to ${LABEL[NEXT[pref]]}`}
-      title={`Theme: ${LABEL[pref]}`}
-      className={cx(
-        "inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-line bg-surface text-[12.5px] text-ink-2 hover:text-ink",
-        compact ? "size-10 justify-center rounded-xl" : "h-8 px-3",
-      )}
-    >
-      <Icon size={compact ? 17 : 14} />
-      {!compact && LABEL[pref]}
-    </button>
-  );
+  return <Segmented role="radiogroup" label="Theme" value={pref} onChange={(k) => setPref(k as ThemePref)} items={[{ key: "auto", label: "Automatic" }, { key: "light", label: "Light" }, { key: "dark", label: "Dark" }]} />;
 }

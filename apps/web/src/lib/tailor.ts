@@ -68,7 +68,7 @@ function candidates(posting: string, title: string): Map<string, number> {
 }
 
 const tip = (state: Keyword["state"]): string =>
-  state === "missing" ? "Not in your CV. Add it only if you have really used it (Skills line or a bullet)." : state === "buried" ? "Only mentioned once, low down. Move it into your summary or your top bullets." : "Already prominent.";
+  state === "missing" ? "Not in your resume. Add it only if you have really used it (Skills line or a bullet)." : state === "buried" ? "Only mentioned once, low down. Move it into your summary or your top bullets." : "Already prominent.";
 
 export function analyse(resume: string, posting: string, title = ""): TailorAnalysis {
   const cand = candidates(posting, title);

@@ -1,9 +1,9 @@
-// Local stroke icons (design system: 1.8 px stroke). No icon font, no CDN.
+// Local stroke icons (design system: 1.7 px stroke). No icon font, no CDN.
 import type { ReactNode, SVGProps } from "react";
 
 type IconProps = SVGProps<SVGSVGElement> & { size?: number; label?: string };
 
-function Icon({ size = 18, label, children, strokeWidth = 1.8, ...rest }: IconProps & { children: ReactNode }) {
+function Icon({ size = 18, label, children, strokeWidth = 1.7, ...rest }: IconProps & { children: ReactNode }) {
   return (
     <svg
       width={size}
@@ -30,9 +30,7 @@ export const AutoIcon = (p: IconProps) => (
   <Icon {...p}><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor" /></Icon>
 );
 export const ListIcon = (p: IconProps) => <Icon {...p}><path d="M4 5h16M4 12h16M4 19h10" /></Icon>;
-export const SettingsIcon = (p: IconProps) => (
-  <Icon {...p}><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></Icon>
-);
+export const SettingsIcon = (p: IconProps) => <Icon {...p}><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></Icon>;
 export const PlusIcon = (p: IconProps) => <Icon strokeWidth={2.2} {...p}><path d="M12 5v14M5 12h14" /></Icon>;
 export const SearchIcon = (p: IconProps) => <Icon {...p}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></Icon>;
 export const ChevronLeft = (p: IconProps) => <Icon strokeWidth={2.2} {...p}><path d="m15 18-6-6 6-6" /></Icon>;
@@ -63,3 +61,14 @@ export const PeopleIcon = (p: IconProps) => <Icon {...p}><circle cx="9" cy="8" r
 export const CalendarIcon = (p: IconProps) => <Icon {...p}><rect x="3.5" y="5" width="17" height="15" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" /></Icon>;
 
 export const RefreshIcon = (p: IconProps) => <Icon {...p}><path d="M20 11a8 8 0 0 0-14.3-4.6L4 8.5M4 4v4.5h4.5M4 13a8 8 0 0 0 14.3 4.6l1.7-2.1M20 20v-4.5h-4.5" /></Icon>;
+export const ChartIcon = (p: IconProps) => <Icon {...p}><path d="M5 20v-7M12 20V5M19 20v-10" /></Icon>;
+export const OutIcon = (p: IconProps) => <Icon {...p}><path d="M8 16 18 6M10 6h8v8" /></Icon>;
+export const ChevronRight = (p: IconProps) => <Icon strokeWidth={2.2} {...p}><path d="m9 18 6-6-6-6" /></Icon>;
+export const GlassesIcon = (p: IconProps) => <Icon {...p}><circle cx="6.5" cy="14" r="3.8" /><circle cx="17.5" cy="14" r="3.8" /><path d="M10.3 13.2c1-.9 2.4-.9 3.4 0M2.700 13 5 6M21.300 13 19 6" /></Icon>;
+
+/** GRU's mark: a hill on the harbour. */
+export const Mark = ({ size = 34, className }: { size?: number; className?: string }) => (
+  <svg width={size} height={size} viewBox="0 0 34 34" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true" className={className}>
+    <path d="M3 23.5c5 0 7-10 14-10s9 10 14 10M7 28.5h20" />
+  </svg>
+);

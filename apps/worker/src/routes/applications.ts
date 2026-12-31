@@ -174,6 +174,7 @@ applicationRoutes.delete("/:id", async (c) => {
   await db.batch([
     db.stmt("DELETE FROM events WHERE app_id = ?", id),
     db.stmt("DELETE FROM interviews WHERE app_id = ?", id),
+    db.stmt("DELETE FROM muse_tasks WHERE app_id = ?", id),
     db.stmt("UPDATE emails_seen SET app_id = NULL WHERE app_id = ?", id),
     db.stmt("DELETE FROM applications WHERE id = ?", id),
   ]);

@@ -39,7 +39,7 @@ export function RefreshButton({ onClick, busy, className, label = "Refresh" }: {
   return (
     <button type="button" aria-label="Refresh" onClick={onClick} disabled={busy} className={cx("inline-flex cursor-pointer items-center gap-2 rounded-lg disabled:cursor-wait", className)}>
       <RefreshIcon size={17} className={busy ? "animate-spin" : undefined} />
-      {label}
+      {label && <span>{label}</span>}
     </button>
   );
 }
@@ -91,7 +91,7 @@ export function PullToRefresh({ onRefresh, busy }: { onRefresh: () => void; busy
   const ready = pull > TRIGGER;
   return (
     <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-50 flex justify-center pt-safe" style={{ transform: `translateY(${busy ? 12 : Math.max(0, pull * 0.55 - 28)}px)` }}>
-      <span className="inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3.5 py-1.5 text-[12.5px] font-medium text-ink shadow-[0_4px_14px_rgba(0,0,0,.18)]">
+      <span className="inline-flex items-center gap-2 key rounded-full px-4 py-2 text-[14px] font-medium text-ink">
         <RefreshIcon size={15} className={cx(busy && "animate-spin", !busy && ready && "rotate-180 transition-transform")} />
         {busy ? "Checking your mail…" : ready ? "Release to refresh" : "Pull to refresh"}
       </span>

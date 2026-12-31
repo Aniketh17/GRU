@@ -1,104 +1,131 @@
 @import "tailwindcss";
 
-/* GRU design tokens: "quiet instrument" (docs/design). Two designed themes, not an inversion.
-   data-theme is set before first paint by /theme-init.js (no flash of the wrong theme). */
+/* GRU design tokens: soft skeuomorphism (D-080). Paper, a deep green rail, one light from above.
+   One rule decides every surface: raised = you can press it, sunken = you type in it or it is selected.
+   data-theme is set before first paint by /theme-init.js (no flash of the wrong theme); it also works on a
+   nested element, which is how "Talk to GRU" is always dusk. */
 :root,
-:root[data-theme="light"] {
+[data-theme="light"] {
   color-scheme: light;
-  --bg: #f5f5f2;
-  --side: #efefeb;
-  --surface: #ffffff;
-  --sunken: #f7f7f4;
-  --sunken-strong: #eaeae4;
-  --line: #e4e4de;
-  --line-strong: #d3d3cb;
-  --track: #ecece6;
-  --ink: #16181b;
-  --ink-2: #3b3f46;
-  --muted: #5f646d;
-  --accent: #1f6f68;
+  --bg: #e7ddcc;
+  --p1: #f9f4ea;
+  --p2: #f1e9db;
+  --surface: #f6f0e4;
+  --paper: #fffdf8;
+  --well: #ddd2be;
+  --well-strong: #cfc2a9;
+  --line: rgba(92, 74, 44, 0.17);
+  --line-strong: rgba(92, 74, 44, 0.36);
+  --ink: #20291f;
+  --ink-2: #394034;
+  --muted: #5a5545;
+  --accent: #27503a;
   --accent-ink: #ffffff;
-  --accent-soft: #e2efec;
-  --accent-text: #17605a;
-  --accent-wash: #f3f8f7;
-  --amber: #b45309;
-  --amber-soft: #fbeedc;
-  --amber-text: #8f4207;
-  --red: #b42318;
-  --red-soft: #fbe8e6;
-  --red-text: #9a1c12;
-  --green: #1a7f4b;
-  --green-soft: #e1f3e8;
-  --green-text: #14633a;
+  --accent-soft: #d8e1d0;
+  --accent-text: #27503a;
+  --accent-wash: #e6e6d5;
+  --a1: #3a5945;
+  --a2: #20372a;
+  --hero1: #2f4b3b;
+  --hero2: #1c3125;
+  --amber: #80510a;
+  --amber-soft: #eddcb8;
+  --amber-text: #74490a;
+  --red: #97301f;
+  --red-soft: #f0d5c8;
+  --red-text: #8c2b1b;
+  --green: #23663e;
+  --green-soft: #d6e3cd;
+  --green-text: #1f5a37;
   --green-ink: #ffffff;
-  --purple: #6d4ab8;
-  --purple-soft: #eee8fa;
-  --purple-text: #573a99;
-  --blue: #2f5bb7;
-  --blue-soft: #e7eefa;
-  --blue-text: #24489a;
-  --neutral-soft: #efefea;
-  --toast: #1d2024;
-  --toast-ink: #ecedee;
-  --toast-accent: #7fd4c7;
-  --scrim: rgba(22, 24, 27, 0.32);
-  --day-bar: #f1e7c9;
-  --night-bar: #2a3038;
+  --teal: #12686b;
+  --clay: #7a5a43;
+  --purple: #71406f;
+  --purple-soft: #e6d6df;
+  --purple-text: #663963;
+  --blue: #33587a;
+  --blue-soft: #d5dfe3;
+  --blue-text: #2c4e6e;
+  --neutral-soft: #e0d6c3;
+  --bar: #3a5945;
+  --bar-2: #20372a;
+  --dial: #b9ad95;
+  --toggle: #35523f;
+  --scrim: rgba(38, 34, 22, 0.42);
+  --up: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(92, 74, 44, 0.12), 0 1px 2px rgba(70, 54, 28, 0.2), 0 14px 28px -12px rgba(70, 54, 28, 0.36);
+  --key: inset 0 1px 0 #ffffff, inset 0 -2px 2px rgba(92, 74, 44, 0.13), 0 1px 1px rgba(70, 54, 28, 0.28), 0 4px 8px -2px rgba(70, 54, 28, 0.3);
+  --akey: inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 -2px 3px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(20, 30, 20, 0.5), 0 6px 12px -3px rgba(20, 36, 26, 0.5);
+  --down: inset 0 2px 5px rgba(70, 54, 28, 0.3), inset 0 0 0 1px rgba(92, 74, 44, 0.07), 0 1px 0 rgba(255, 255, 255, 0.85);
+  --side1: #2a4033;
+  --side2: #192a20;
 }
 
-:root[data-theme="dark"] {
+[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0f1113;
-  --side: #131518;
-  --surface: #171a1d;
-  --sunken: #131518;
-  --sunken-strong: #1d2024;
-  --line: #262a2f;
-  --line-strong: #353a41;
-  --track: #24282d;
-  --ink: #ecedee;
-  --ink-2: #c9ccd1;
-  --muted: #9ca1a9;
-  --accent: #5dbfb1;
-  --accent-ink: #05211e;
-  --accent-soft: #16302c;
-  --accent-text: #7fd4c7;
-  --accent-wash: #14201e;
-  --amber: #e8a24f;
-  --amber-soft: #33261a;
-  --amber-text: #f0b872;
-  --red: #f08a7e;
-  --red-soft: #3a1f1c;
-  --red-text: #f4a79d;
-  --green: #6fd09a;
-  --green-soft: #16301f;
-  --green-text: #8fdcb0;
-  --green-ink: #06210f;
-  --purple: #b69cf0;
-  --purple-soft: #2a2140;
-  --purple-text: #c9b6f5;
-  --blue: #8db0f5;
-  --blue-soft: #1c2740;
-  --blue-text: #a9c3f7;
-  --neutral-soft: #23272c;
-  --toast: #ecedee;
-  --toast-ink: #16181b;
-  --toast-accent: #17605a;
-  --scrim: rgba(0, 0, 0, 0.55);
-  --day-bar: #5a5136;
-  --night-bar: #0b0d10;
+  --bg: #121915;
+  --p1: #29352e;
+  --p2: #212b25;
+  --surface: #252f29;
+  --paper: #2b362f;
+  --well: #131a16;
+  --well-strong: #38463d;
+  --line: rgba(240, 233, 216, 0.11);
+  --line-strong: rgba(240, 233, 216, 0.28);
+  --ink: #f0eadb;
+  --ink-2: #d9d6c8;
+  --muted: #b2b7a7;
+  --accent: #a8cdb2;
+  --accent-ink: #1c261f;
+  --accent-soft: #2f4537;
+  --accent-text: #a8cdb2;
+  --accent-wash: #2b3a31;
+  --a1: #f1e8d5;
+  --a2: #d6c9ae;
+  --hero1: #31503e;
+  --hero2: #1d3427;
+  --amber: #edbe6b;
+  --amber-soft: #3c321f;
+  --amber-text: #edbe6b;
+  --red: #f0a392;
+  --red-soft: #432a24;
+  --red-text: #f0a392;
+  --green: #93d3a9;
+  --green-soft: #26412f;
+  --green-text: #93d3a9;
+  --green-ink: #12201a;
+  --teal: #7fd0d0;
+  --clay: #d3b196;
+  --purple: #ddadd9;
+  --purple-soft: #3c2d3c;
+  --purple-text: #ddadd9;
+  --blue: #9fc4e6;
+  --blue-soft: #263743;
+  --blue-text: #9fc4e6;
+  --neutral-soft: #323d36;
+  --bar: #8db79a;
+  --bar-2: #6b9a7a;
+  --dial: #4b574f;
+  --toggle: #5f8d6d;
+  --scrim: rgba(0, 0, 0, 0.62);
+  --up: inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 -1px 0 rgba(0, 0, 0, 0.3), 0 1px 2px rgba(0, 0, 0, 0.5), 0 16px 30px -12px rgba(0, 0, 0, 0.65);
+  --key: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -2px 2px rgba(0, 0, 0, 0.25), 0 1px 1px rgba(0, 0, 0, 0.5), 0 4px 8px -2px rgba(0, 0, 0, 0.5);
+  --akey: inset 0 1px 0 #ffffff, inset 0 -2px 3px rgba(110, 84, 40, 0.3), 0 1px 2px rgba(0, 0, 0, 0.6), 0 6px 12px -3px rgba(0, 0, 0, 0.6);
+  --down: inset 0 2px 5px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(0, 0, 0, 0.2), 0 1px 0 rgba(255, 255, 255, 0.06);
+  --side1: #1e2a23;
+  --side2: #17201b;
 }
 
 @theme inline {
-  --font-sans: "Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-sans: "Hanken Grotesk Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-serif: "Newsreader Variable", Georgia, "Times New Roman", serif;
   --color-bg: var(--bg);
-  --color-side: var(--side);
   --color-surface: var(--surface);
-  --color-sunken: var(--sunken);
-  --color-sunken-strong: var(--sunken-strong);
+  --color-paper: var(--paper);
+  --color-sunken: var(--well);
+  --color-sunken-strong: var(--well-strong);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
-  --color-track: var(--track);
+  --color-track: var(--well);
   --color-ink: var(--ink);
   --color-ink-2: var(--ink-2);
   --color-muted: var(--muted);
@@ -117,6 +144,8 @@
   --color-green-soft: var(--green-soft);
   --color-green-text: var(--green-text);
   --color-green-ink: var(--green-ink);
+  --color-teal: var(--teal);
+  --color-clay: var(--clay);
   --color-purple: var(--purple);
   --color-purple-soft: var(--purple-soft);
   --color-purple-text: var(--purple-text);
@@ -124,29 +153,135 @@
   --color-blue-soft: var(--blue-soft);
   --color-blue-text: var(--blue-text);
   --color-neutral-soft: var(--neutral-soft);
-  --color-toast: var(--toast);
-  --color-toast-ink: var(--toast-ink);
-  --color-toast-accent: var(--toast-accent);
 }
 
-html,
+/* Materials */
+@utility panel {
+  background: linear-gradient(var(--p1), var(--p2));
+  box-shadow: var(--up);
+}
+@utility hero-panel {
+  background: linear-gradient(var(--hero1), var(--hero2));
+  color: #ffffff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 -1px 0 rgba(0, 0, 0, 0.35), 0 2px 3px rgba(20, 30, 20, 0.3), 0 18px 30px -14px rgba(20, 32, 24, 0.55);
+}
+@utility rail {
+  background: linear-gradient(var(--side1), var(--side2));
+  color: #f0eadb;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 -1px 0 rgba(0, 0, 0, 0.4), 0 2px 3px rgba(20, 30, 20, 0.35), 0 22px 36px -14px rgba(20, 32, 24, 0.6);
+}
+@utility rail-on {
+  background: rgba(0, 0, 0, 0.27);
+  color: #ffffff;
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.5), 0 1px 0 rgba(255, 255, 255, 0.11);
+}
+@utility key {
+  background: linear-gradient(var(--p1), var(--p2));
+  color: var(--ink);
+  box-shadow: var(--key);
+  transition: transform 90ms ease-out, box-shadow 90ms ease-out, filter 120ms ease-out;
+  &:not(:disabled):hover { filter: brightness(1.025); }
+  &:not(:disabled):active { transform: translateY(1px); box-shadow: var(--down); }
+}
+@utility akey {
+  background: linear-gradient(var(--a1), var(--a2));
+  color: var(--accent-ink);
+  box-shadow: var(--akey);
+  transition: transform 90ms ease-out, box-shadow 90ms ease-out, filter 120ms ease-out;
+  &:not(:disabled):hover { filter: brightness(1.06); }
+  &:not(:disabled):active { transform: translateY(1px); box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45); }
+}
+@utility brass {
+  background: linear-gradient(#f6ecd6, #d3bf95);
+  color: #23372b;
+  box-shadow: inset 0 1px 0 #ffffff, inset 0 -2px 3px rgba(110, 80, 30, 0.4), 0 3px 6px rgba(0, 0, 0, 0.45);
+  transition: transform 90ms ease-out, filter 120ms ease-out;
+  &:not(:disabled):hover { filter: brightness(1.04); }
+  &:not(:disabled):active { transform: translateY(1px); filter: brightness(0.96); }
+}
+@utility well {
+  background: var(--well);
+  box-shadow: var(--down);
+}
+@utility paper {
+  background: var(--paper);
+  box-shadow: 0 1px 2px rgba(70, 54, 28, 0.28), 0 10px 18px -12px rgba(70, 54, 28, 0.4);
+}
+
+/* Type */
+@utility h-page {
+  font-family: var(--font-serif);
+  font-weight: 500;
+  font-size: 34px;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  @media (width >= 64rem) { font-size: 40px; }
+}
+@utility h-item {
+  font-family: var(--font-serif);
+  font-weight: 500;
+  font-size: 28px;
+  line-height: 1.12;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+  @media (width >= 64rem) { font-size: 34px; }
+}
+@utility h-sec {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-size: 22px;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+@utility num {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-variant-numeric: lining-nums tabular-nums;
+  letter-spacing: -0.02em;
+}
+@utility lnk {
+  color: var(--accent-text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@utility bar {
+  display: block;
+  height: 16px;
+  padding: 3px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--well);
+  box-shadow: var(--down);
+}
+@utility bar-fill {
+  display: block;
+  height: 10px;
+  border-radius: 5px;
+  background: linear-gradient(var(--bar), var(--bar-2));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 1px 1px rgba(0, 0, 0, 0.3);
+}
+@utility no-bar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
+
 /* No browser pull-to-refresh or rubber-banding: GRU has its own Refresh (it also checks Gmail). */
 html, body { overscroll-behavior-y: contain; }
 
 body {
+  margin: 0;
   background: var(--bg);
   color: var(--ink);
-}
-
-body {
-  margin: 0;
   font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 1.5;
-  font-feature-settings: "cv11" 1;
+  font-size: 15px;
+  line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
+
+::selection { background: #c9b98f; color: #20291f; }
 
 /* Theme change cross-fade (240 ms), off for reduced motion. */
 html.theme-fade body,
@@ -157,7 +292,54 @@ html.theme-fade body * {
 :focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
-  border-radius: 6px;
+}
+.rail :focus-visible { outline-color: #e9d9b4; }
+
+@layer base {
+  input[type="checkbox"] {
+    appearance: none;
+    flex: none;
+    display: inline-grid;
+    place-content: center;
+    width: 24px;
+    height: 24px;
+    margin: 0;
+    border-radius: 8px;
+    background: var(--well);
+    box-shadow: var(--down);
+    cursor: pointer;
+  }
+  input[type="checkbox"]::before {
+    content: "";
+    width: 13px;
+    height: 13px;
+    transform: scale(0);
+    background: var(--accent-ink);
+    clip-path: polygon(14% 47%, 4% 58%, 38% 90%, 97% 21%, 86% 11%, 37% 68%);
+  }
+  input[type="checkbox"]:checked {
+    background: linear-gradient(var(--a1), var(--a2));
+    box-shadow: var(--akey);
+  }
+  input[type="checkbox"]:checked::before { transform: scale(1); }
+  input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
+  input[type="file"]::file-selector-button {
+    margin-right: 12px;
+    height: 36px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 18px;
+    background: linear-gradient(var(--p1), var(--p2));
+    color: var(--ink);
+    box-shadow: var(--key);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  summary { cursor: pointer; }
+}
+
+@media (forced-colors: active) {
+  input[type="checkbox"] { appearance: auto; }
 }
 
 .sr-only {
@@ -172,39 +354,31 @@ html.theme-fade body * {
   border: 0;
 }
 
-.pb-safe {
-  padding-bottom: max(10px, env(safe-area-inset-bottom));
-}
+.pt-safe { padding-top: max(20px, env(safe-area-inset-top)); }
 
-.pt-safe {
-  padding-top: max(16px, env(safe-area-inset-top));
-}
-
-@keyframes gru-fade-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-.fade-in {
-  animation: gru-fade-in 160ms ease-out both;
-}
+/* Gentle entrance; off for people who ask for less motion. */
+@keyframes page-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.page-in, .fade-in { animation: page-in 0.18s ease-out both; }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation: none !important;
-    transition: none !important;
-  }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
-/* Gentle page entrance; off for people who ask for less motion. */
-@keyframes page-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-.page-in { animation: page-in 0.18s ease-out both; }
-@media (prefers-reduced-motion: reduce) { .page-in { animation: none; } }
+/* The harbour behind Today, sign-in and Talk to GRU: morning by day, dusk in the dark theme. Decorative only. */
+.sky {
+  background-image: linear-gradient(transparent 45%, var(--bg)), url("./img/hero.webp");
+  background-size: cover;
+  background-position: 60% 30%;
+}
+[data-theme="dark"] .sky, .sky[data-theme="dark"] {
+  background-image: linear-gradient(transparent 45%, var(--bg)), url("./img/dusk.webp");
+  background-position: 50% 40%;
+}
+.harbour { background: url("./img/hero.webp") 50% 50% / cover fixed; }
+[data-theme="dark"] .harbour { background-image: url("./img/dusk.webp"); }
+
+/* Talk to GRU is always evening: the same dusk picture in both themes, under a scrim dark enough to read on. */
+.dusk-panel {
+  background: linear-gradient(rgba(18, 26, 21, 0.62), rgba(18, 26, 21, 0.93) 46%), url("./img/dusk.webp") 50% 20% / cover;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 30px 60px -16px rgba(0, 0, 0, 0.7);
+}

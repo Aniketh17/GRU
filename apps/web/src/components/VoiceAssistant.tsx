@@ -21,7 +21,7 @@ interface Msg { id: number; role: "user" | "gru"; text: string }
 type ClientOffer = Offer | { kind: "mail"; id: number; label: string; accountId: number; gmailId: string };
 interface Pending { title: string; lines: string[]; actions: { label: string; run: () => Promise<string> }[] }
 
-const CHIPS = ["Read my brief", "What are my tasks?", "Any interviews coming up?", "Top jobs", "Help"];
+const CHIPS = ["Read my brief", "Any interviews coming up?", "Top jobs", "What are my tasks?", "Help"];
 let nextId = 1;
 
 export function VoiceAssistant() {
@@ -188,7 +188,7 @@ export function VoiceAssistant() {
       title: "Which application?",
       lines: [],
       actions: found.slice(0, 5).map((a) => ({
-        label: `${a.company}${a.role ? ` · ${a.role}` : ""}`,
+        label: `${a.company}${a.role ? `, ${a.role}` : ""}`,
         run: async () => { setPending(build(a)); return ""; },
       })),
     });
@@ -229,6 +229,13 @@ export function VoiceAssistant() {
       }
       case "open_calendar":
         return setPending({ title: "Calendar", lines: ["See everything coming up"], actions: [{ label: "Open calendar", run: async () => { setOpen(false); stopSpeaking(); navigate("/calendar"); return ""; } }] });
+      case "ask_muse":
+        return setPending({ title: `Look into ${a.company}?`, lines: ["What they do, recent news and good questions to ask. Only the company and job title are used."], actions: [{ label: "Look into them", run: async () => {
+          try { await api.museAsk(a.company, a.role); return `I'll look into ${a.company}. The answer will be under Done for you in your inbox.`; } catch (e) {
+            if (e instanceof ApiError && e.code === "muse_not_connected") return "I need Muse for that, and it isn't connected yet. You can connect it in Settings.";
+            throw e;
+          }
+        } }] });
       case "save_job": case "dismiss_job": {
         const j = await api.job(a.id).catch(() => null);
         const save = a.type === "save_job";
@@ -331,7 +338,7 @@ export function VoiceAssistant() {
       case "set_status":
         return withApplication(intent.company, (a) => ({
           title: "Change status",
-          lines: [`${a.company}${a.role ? ` · ${a.role}` : ""}`, `${a.status} → ${intent.status}`],
+          lines: [`${a.company}${a.role ? `, ${a.role}` : ""}`, `From ${a.status} to ${intent.status}`],
           actions: [{ label: `Move to ${intent.status}`, run: async () => { await api.setStatus(a.id, intent.status); return `Moved ${a.company} to ${intent.status}. You can undo it from the application.`; } }],
         })).then(() => undefined);
       case "create_interview": {
@@ -339,7 +346,7 @@ export function VoiceAssistant() {
         const at = intent.at;
         return withApplication(intent.company, (a) => ({
           title: "New interview",
-          lines: [`${a.company}${a.role ? ` · ${a.role}` : ""}`, formatDateTime(at), "I’ll remind you 24 hours and 2 hours before."],
+          lines: [`${a.company}${a.role ? `, ${a.role}` : ""}`, formatDateTime(at), "I’ll remind you 24 hours and 2 hours before."],
           actions: [{ label: "Add interview", run: async () => { await api.createInterview({ app_id: a.id, start_utc: at, format: "video" }); return `Interview added for ${formatDateTime(at)}. Want to prep? Open the application.`; } }],
         })).then(() => undefined);
       }
@@ -436,42 +443,32 @@ export function VoiceAssistant() {
 
   return (
     <>
-      <button
-        type="button"
-        aria-label="Talk to GRU"
-        onClick={() => setOpen(true)}
-        className="fixed right-4 bottom-[calc(76px+env(safe-area-inset-bottom))] z-40 flex h-12 cursor-pointer items-center gap-2 rounded-full bg-accent px-4 text-[14px] font-semibold text-accent-ink shadow-[0_6px_20px_rgba(0,0,0,.28)] transition-transform hover:scale-105 lg:right-7 lg:bottom-7"
-      >
-        <MicIcon size={20} />
-        Ask GRU
-      </button>
-
       {open && (
-        <Modal open onClose={() => { setOpen(false); stopSpeaking(); listener.current?.stop(); window.dispatchEvent(new Event("gru:assistant-closed")); }} title="Talk to GRU" wide>
-          <div ref={scroller} className="flex max-h-[42dvh] min-h-[120px] flex-col gap-2 overflow-y-auto pr-1" aria-live="polite">
-            {msgs.length === 0 && <p className="m-0 text-[13px] text-muted">Tap the mic or type. Try “read my brief” or “add a task to call the recruiter tomorrow at 2pm”.</p>}
+        <Modal open dusk onClose={() => { setOpen(false); stopSpeaking(); listener.current?.stop(); window.dispatchEvent(new Event("gru:assistant-closed")); }} title="Talk to GRU" wide>
+          <div ref={scroller} className="flex max-h-[38dvh] min-h-[120px] flex-col gap-3.5 overflow-y-auto pr-1" aria-live="polite">
+            {msgs.length === 0 && <p className="h-item m-0 max-w-[24ch]">What can I help with, Ani?</p>}
             {msgs.map((m) => (
-              <div key={m.id} className={cx("max-w-[88%] rounded-2xl px-3.5 py-2 text-[13.5px]", m.role === "user" ? "self-end bg-accent-soft text-ink" : "self-start bg-sunken text-ink-2")}>{m.text}</div>
+              <div key={m.id} className={m.role === "user" ? "well max-w-[85%] self-end rounded-[18px] px-4 py-2.5 text-[16px]" : "max-w-[60ch] self-start font-serif text-[19px] leading-[1.5]"}>{m.text}</div>
             ))}
-            {interim && <div className="max-w-[88%] self-end rounded-2xl bg-accent-soft/60 px-3.5 py-2 text-[13.5px] text-muted italic">{interim}…</div>}
+            {interim && <div className="well max-w-[85%] self-end rounded-[18px] px-4 py-2.5 text-[16px] text-muted">{interim}…</div>}
           </div>
 
           {pending && (
-            <div className="flex flex-col gap-2 rounded-[12px] border border-accent/50 bg-surface p-3.5" role="group" aria-label="Confirm">
-              <p className="m-0 text-[13px] font-semibold">{pending.title}</p>
-              {pending.lines.map((l) => <p key={l} className="m-0 text-[13.5px] text-ink-2">{l}</p>)}
-              <div className="flex flex-wrap gap-2">
-                {pending.actions.map((a) => <Button key={a.label} variant="primary" size="sm" onClick={() => void runPending(a)}>{pending.actions.length === 1 ? "Confirm · " : ""}{a.label}</Button>)}
-                <Button size="sm" variant="quiet" onClick={() => { setPending(null); void say("Okay, cancelled.", { speak: false }); }}>Cancel</Button>
+            <div className="panel flex flex-col gap-3 rounded-[18px] p-5" role="group" aria-label="Confirm">
+              <p className="m-0 font-serif text-[20px] font-semibold">{pending.title}</p>
+              {pending.lines.map((l) => <p key={l} className="m-0">{l}</p>)}
+              <div className="flex flex-wrap gap-2.5">
+                {pending.actions.map((a) => <Button key={a.label} variant={a === pending.actions[0] ? "primary" : "secondary"} onClick={() => void runPending(a)}>{a.label}</Button>)}
+                <Button variant="quiet" onClick={() => { setPending(null); void say("Okay, cancelled.", { speak: false }); }}>Cancel</Button>
               </div>
             </div>
           )}
 
-          <div className="flex flex-wrap gap-1.5">
-            {CHIPS.map((c) => <button key={c} type="button" onClick={() => void handleInput(c)} className="cursor-pointer rounded-full border border-line bg-surface px-3 py-1 text-[12.5px] text-ink-2 hover:bg-sunken">{c}</button>)}
+          <div className="no-bar -mx-1 flex gap-2.5 overflow-x-auto px-1 py-1.5">
+            {CHIPS.map((c) => <Button key={c} size="sm" className="flex-none" onClick={() => void handleInput(c)}>{c}</Button>)}
           </div>
 
-          <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); const t = input; setInput(""); void handleInput(t); }}>
+          <form className="flex items-center gap-3" onSubmit={(e) => { e.preventDefault(); const t = input; setInput(""); void handleInput(t); }}>
             <button
               type="button"
               aria-label={busyMic ? "Stop listening" : "Start listening"}
@@ -479,23 +476,23 @@ export function VoiceAssistant() {
               disabled={transcribing}
               title="Tap to talk, tap again when you’re done"
               onClick={() => void onMic()}
-              className={cx("grid size-11 flex-none cursor-pointer place-items-center rounded-full border border-line disabled:cursor-wait disabled:opacity-60", busyMic ? "animate-pulse bg-accent text-accent-ink" : "bg-surface text-ink")}
+              className={cx("brass grid size-[60px] flex-none cursor-pointer place-items-center rounded-full disabled:cursor-wait disabled:opacity-60", busyMic && "animate-pulse")}
             >
-              <MicIcon size={20} />
+              <MicIcon size={26} />
             </button>
             <input
               aria-label="Type to GRU"
               value={input}
               maxLength={300}
-              placeholder={transcribing ? "Transcribing…" : busyMic ? "Listening… tap the mic when done" : "Type or tap the mic"}
+              placeholder={transcribing ? "Transcribing…" : busyMic ? "Listening… tap the mic when done" : "Ask me anything"}
               onChange={(e) => setInput(e.target.value)}
-              className="h-11 min-w-0 flex-1 rounded-[10px] border border-line bg-sunken px-3 text-[14px] text-ink placeholder:text-muted"
+              className="well h-[50px] min-w-0 flex-1 rounded-full border-0 px-5 text-[16px] text-ink placeholder:text-muted"
             />
             {speaking ? <Button onClick={() => { stopSpeaking(); setSpeaking(false); }}>Stop</Button> : <Button variant="primary" type="submit" disabled={!input.trim()}>Send</Button>}
           </form>
-          {stt === "unsupported" && <p className="m-0 text-[12px] text-muted">Your short recording is sent to Cloudflare to be turned into text, then discarded. You can also type, or use your keyboard’s microphone.</p>}
+          {stt === "unsupported" && <p className="m-0 text-muted">Your short recording is sent to Cloudflare to be turned into text, then discarded. You can also type, or use your keyboard’s microphone.</p>}
 
-          <details className="text-[13px]">
+          <details className="">
             <summary className="cursor-pointer font-medium text-ink-2">Voice settings</summary>
             <div className="mt-2 flex flex-col gap-3">
               <label className="flex items-center gap-2"><input type="checkbox" checked={prefs.speak} onChange={(e) => { setPrefs({ speak: e.target.checked }); setPrefsState(getPrefs()); if (!e.target.checked) stopSpeaking(); }} /> Speak replies aloud</label>
@@ -512,12 +509,12 @@ export function VoiceAssistant() {
                   {voiceList.map((v) => <option key={v.voiceURI} value={v.voiceURI}>{v.name} ({v.lang})</option>)}
                 </Select>
               ) : <p className="m-0 text-muted">No on-device voice found, so I’ll reply in text.</p>}
-              {prefs.engine === "natural" && <p className="m-0 text-[12px] text-muted">The natural voice sends the sentences GRU speaks (they can include company names) to Cloudflare Workers AI, which doesn’t keep them or train on them. A daily limit keeps it free; beyond it GRU switches to an on-device voice.</p>}
+              {prefs.engine === "natural" && <p className="m-0 text-muted">The natural voice sends the sentences GRU speaks (they can include company names) to Cloudflare Workers AI, which doesn’t keep them or train on them. A daily limit keeps it free; beyond it GRU switches to an on-device voice.</p>}
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" onClick={() => { unlockAudio(); void speak(["Hi Ani, this is how I sound."]); }}>Test voice</Button>
                 <Button size="sm" variant="quiet" onClick={() => { void api.clearVoiceHistory().then(() => setMsgs([])); }}>Clear conversation history</Button>
               </div>
-              <p className="m-0 text-[12px] text-muted">Audio is never stored. Transcripts are encrypted and deleted after 30 days.</p>
+              <p className="m-0 text-muted">Audio is never stored. Transcripts are encrypted and deleted after 30 days.</p>
             </div>
           </details>
         </Modal>

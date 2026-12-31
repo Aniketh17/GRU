@@ -30,6 +30,7 @@ export const ActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("open_application"), id: z.number().int() }),
   z.object({ type: z.literal("open_mail"), id: z.number().int() }),
   z.object({ type: z.literal("open_calendar") }),
+  z.object({ type: z.literal("ask_muse"), company: z.string().trim().min(2).max(160), role: z.string().trim().max(200).optional() }),
   z.object({ type: z.literal("create_task"), title: z.string().min(1).max(200), due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }),
 ]);
 export type ChatAction = z.infer<typeof ActionSchema>;
@@ -41,7 +42,7 @@ const JSON_SCHEMA = {
     reply: { type: "string" },
     action: {
       type: ["object", "null"],
-      properties: { type: { type: "string", enum: ["open_job", "save_job", "dismiss_job", "mark_applied", "open_application", "open_mail", "open_calendar", "create_task"] }, id: { type: "integer" }, title: { type: "string" }, due: { type: "string" } },
+      properties: { type: { type: "string", enum: ["open_job", "save_job", "dismiss_job", "mark_applied", "open_application", "open_mail", "open_calendar", "create_task", "ask_muse"] }, company: { type: "string" }, role: { type: "string" }, id: { type: "integer" }, title: { type: "string" }, due: { type: "string" } },
     },
   },
   required: ["reply"],
@@ -64,7 +65,8 @@ How you work:
 - If Ani says yes/open it/the first one, use the most recent item you offered in the conversation.
 
 Reply with ONLY a JSON object: {"reply": "<what you say>", "action": null or {"type": ..., ...}}.
-Allowed actions: {"type":"open_job","id":<job id>}, {"type":"save_job","id":<job id>}, {"type":"dismiss_job","id":<job id>}, {"type":"mark_applied","id":<job id>}, {"type":"open_application","id":<application id>}, {"type":"open_mail","id":<review email id>}, {"type":"open_calendar"}, {"type":"create_task","title":"...","due":"YYYY-MM-DD"}.
+Allowed actions: {"type":"open_job","id":<job id>}, {"type":"save_job","id":<job id>}, {"type":"dismiss_job","id":<job id>}, {"type":"mark_applied","id":<job id>}, {"type":"open_application","id":<application id>}, {"type":"open_mail","id":<review email id>}, {"type":"open_calendar"}, {"type":"create_task","title":"...","due":"YYYY-MM-DD"}, {"type":"ask_muse","company":"...","role":"..."}.
+If Ani asks you to look into or research a company, first use research in DATA; if there is none, suggest ask_muse and say the answer arrives later, not now.
 Use only ids that appear in DATA.`;
 
 /** Extracts the model's JSON (it may arrive as an object, plain JSON, or fenced); falls back to the plain text as the reply. */

@@ -1,17 +1,19 @@
+// Applications: everything Ani has applied for, with what happened, interviews and private notes. The Jobs tabs live here too.
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { MailViewer } from "../components/MailViewer.tsx";
-import { InterviewPanel } from "../components/InterviewPanel.tsx";
 import { ApplicationForm } from "../components/ApplicationForm.tsx";
 import { ConfirmDialog } from "../components/Dialog.tsx";
-import { ChevronLeft, ListIcon, PlusIcon, SearchIcon, TrashIcon } from "../components/Icons.tsx";
-import { useToast } from "../components/Toast.tsx";
-import { Button, Card, EmptyState, ErrorState, PageHeader, STATUS_THEME, SkeletonRows, StatusBanner, StatusChip, TextArea, cx } from "../components/ui.tsx";
-import { JobsPanel } from "./Jobs.tsx";
+import { ChevronLeft, ListIcon, PlusIcon, SearchIcon } from "../components/Icons.tsx";
+import { InterviewPanel } from "../components/InterviewPanel.tsx";
+import { MailViewer } from "../components/MailViewer.tsx";
+import { MuseFindings } from "../components/Muse.tsx";
 import { PipelineBoard } from "../components/PipelineBoard.tsx";
+import { useToast } from "../components/Toast.tsx";
+import { Bead, Button, Card, EmptyState, ErrorState, PageHeader, STATUS_THEME, Segmented, SelectBox, SkeletonRows, StatusChip, TextArea, cx, useWide } from "../components/ui.tsx";
 import { api, type Application, type Status } from "../lib/api.ts";
 import { STATUS_LABEL, STATUS_ORDER, daysSince, eventLabel, formatDateTime, formatRelative, formatShort } from "../lib/format.ts";
+import { JobsPanel } from "./Jobs.tsx";
 
 const FILTERS: { value: string; label: string }[] = [
   { value: "active", label: "Active" },
@@ -23,6 +25,8 @@ const FILTERS: { value: string; label: string }[] = [
   { value: "all", label: "All" },
 ];
 
+const SOURCE: Record<string, string> = { seek: "Seek", linkedin: "LinkedIn", indeed: "Indeed", referral: "a referral", email: "email", other: "another site" };
+
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
   useEffect(() => {
@@ -32,17 +36,16 @@ function useDebounced<T>(value: T, ms: number): T {
   return v;
 }
 
-function TrackedApplications() {
+function TrackedApplications({ onAdd }: { onAdd: () => void }) {
   const { id } = useParams();
+  const wide = useWide();
   const selected = id && /^\d+$/.test(id) ? Number(id) : null;
   const [params, setParams] = useSearchParams();
   const status = params.get("status") ?? "active";
   const stale = params.get("stale") === "1";
   const [search, setSearch] = useState(params.get("q") ?? "");
   const q = useDebounced(search.trim(), 250);
-  const [adding, setAdding] = useState(false);
   const navigate = useNavigate();
-  const summary = useQuery({ queryKey: ["summary"], queryFn: api.summary });
 
   useEffect(() => {
     const next = new URLSearchParams(params);
@@ -58,115 +61,63 @@ function TrackedApplications() {
     getNextPageParam: (last) => last.next_cursor,
   });
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
-  const total = Object.values(summary.data?.counts ?? {}).reduce((a, b) => a + (b ?? 0), 0);
   const qs = params.toString() ? `?${params}` : "";
-
   const setFilter = (value: string) => {
     const next = new URLSearchParams(params);
-    next.set("status", value);
-    next.delete("stale");
+    if (value === "stale") next.set("stale", "1");
+    else { next.set("status", value); next.delete("stale"); }
     setParams(next, { replace: true });
   };
 
+  if (!wide && selected !== null) return <ApplicationDetail id={selected} onClose={() => navigate(`/applications${qs || "?tab=tracked"}`)} />;
+  const shown = selected ?? items[0]?.id ?? null;
+  const plain = !q && status === "active" && !stale;
+
   return (
     <>
-      <PageHeader
-        title="Applications"
-        subtitle={summary.data ? `${total} tracked · ${summary.data.stale} need a follow-up` : "Loading…"}
-        actions={<Button variant="primary" onClick={() => setAdding(true)}><PlusIcon size={14} />Add application</Button>}
-      />
-
-      <div className="flex flex-wrap items-center gap-2.5">
-        <label className="relative w-full max-w-[360px] flex-[1_1_260px]">
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="relative flex-[1_1_220px] sm:max-w-[360px]">
           <span className="sr-only">Search company or role</span>
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search company or role"
-            className="h-10 w-full rounded-[10px] border border-line bg-surface pr-3 pl-9 text-[14px] text-ink placeholder:text-muted"
-          />
-          <span className="pointer-events-none absolute top-3 left-3 text-muted"><SearchIcon size={15} /></span>
+          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search company or role" className="well h-[46px] w-full rounded-full border-0 pr-4 pl-11 text-[15px] text-ink placeholder:text-muted" />
+          <span className="pointer-events-none absolute top-[15px] left-4 text-muted"><SearchIcon size={16} /></span>
         </label>
-        <div className="flex gap-1.5 overflow-x-auto pb-0.5" role="group" aria-label="Filter by status">
-          {FILTERS.map((f) => {
-            const on = !stale && status === f.value;
-            return (
-              <button
-                key={f.value}
-                type="button"
-                aria-pressed={on}
-                onClick={() => setFilter(f.value)}
-                className={cx("h-8 flex-none cursor-pointer rounded-full border px-3 text-[12.5px] font-medium", on ? "border-ink bg-ink text-bg" : "border-line bg-surface text-ink-2 hover:text-ink")}
-              >
-                {f.label}
-              </button>
-            );
-          })}
-          {stale && <span className="flex h-8 flex-none items-center rounded-full bg-amber-soft px-3 text-[12.5px] font-semibold text-amber-text">Needs follow-up</span>}
-        </div>
+        <SelectBox raised aria-label="Which applications" value={stale ? "stale" : status} onChange={(e) => setFilter(e.target.value)}>
+          {FILTERS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+          <option value="stale">Needs a follow-up</option>
+        </SelectBox>
       </div>
 
-      <div className="flex flex-wrap items-start gap-5">
-        <Card className={cx("min-w-0 flex-[1.4_1_480px] overflow-hidden", selected !== null && "hidden lg:block")} aria-label="Applications list">
-          {list.isPending ? (
-            <SkeletonRows rows={5} label="Loading applications" />
-          ) : list.isError ? (
-            <ErrorState onRetry={() => list.refetch()} />
-          ) : items.length === 0 ? (
-            <EmptyState
-              icon={<ListIcon size={19} />}
-              title={q || status !== "active" || stale ? "Nothing matches" : "No applications yet"}
-              action={!q && <Button variant="primary" onClick={() => setAdding(true)}><PlusIcon size={14} />Add your first application</Button>}
-            >
-              {q || status !== "active" || stale
-                ? "Try a different search or filter."
-                : "Add the applications you’ve already sent. Once Gmail is connected, GRU will keep their status up to date from your inbox."}
-            </EmptyState>
-          ) : (
-            <ul className="m-0 list-none p-0">
-              {items.map((a) => (
-                <li key={a.id} className="border-b border-line last:border-b-0">
-                  <Link
-                    to={`/applications/${a.id}${qs}`}
-                    aria-current={selected === a.id ? "true" : undefined}
-                    className={cx("flex items-center gap-3 border-l-4 px-4 py-3 text-ink no-underline transition-colors hover:bg-sunken sm:px-5", STATUS_THEME[a.status].stripe, selected === a.id && "bg-accent-wash")}
-                  >
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate font-semibold">{a.company}</span>
-                      <span className="truncate text-[12.5px] text-muted">{a.role ?? "Role not set"}</span>
-                    </span>
-                    <span className="hidden w-[150px] flex-none flex-col text-[12.5px] tabular-nums sm:flex">
-                      <span className={cx(a.stale ? "font-semibold text-amber-text" : "text-ink-2")}>
-                        {a.stale ? `${daysSince(a.last_event_at ?? a.applied_at)} days · follow up` : formatRelative(a.last_event_at ?? a.created_at)}
-                      </span>
-                      <span className="truncate text-muted">{a.next_action ?? `Applied ${formatShort(a.applied_at)}`}</span>
-                    </span>
-                    <StatusChip status={a.status} />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-          {list.hasNextPage && (
-            <div className="border-t border-line p-3 text-center">
-              <Button variant="quiet" onClick={() => list.fetchNextPage()} disabled={list.isFetchingNextPage}>
-                {list.isFetchingNextPage ? "Loading…" : "Load more"}
-              </Button>
-            </div>
-          )}
+      {list.isPending ? <Card className="pt-2"><SkeletonRows rows={5} label="Loading applications" /></Card> : list.isError ? <Card><ErrorState onRetry={() => list.refetch()} /></Card> : items.length === 0 ? (
+        <Card>
+          <EmptyState icon={<ListIcon size={20} />} title={plain ? "No applications yet" : "Nothing matches"} action={plain && <Button variant="primary" onClick={onAdd}><PlusIcon size={16} />Add your first application</Button>}>
+            {plain ? "Add the applications you’ve already sent. Once Gmail is connected, GRU keeps them up to date from your inbox." : "Try a different search or filter."}
+          </EmptyState>
         </Card>
-
-        {selected !== null ? (
-          <ApplicationDetail id={selected} onClose={() => navigate(`/applications${qs}`)} />
-        ) : (
-          <Card className="hidden min-w-0 flex-[1_1_340px] lg:block" aria-label="Application detail">
-            <EmptyState title="Select an application">Its timeline, next action and private notes appear here.</EmptyState>
+      ) : (
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(300px,380px)_minmax(0,1fr)]">
+          <Card className="p-3" aria-label="Applications list">
+            <ul className="m-0 list-none p-0">
+              {items.map((a) => {
+                const on = wide && shown === a.id;
+                return (
+                  <li key={a.id}>
+                    <Link to={`/applications/${a.id}${qs}`} aria-current={on ? "true" : undefined} className={cx("flex items-start justify-between gap-4 rounded-[14px] px-4 py-3.5 text-ink no-underline", on ? "well" : "hover:bg-line")}>
+                      <span className="min-w-0">
+                        <span className="block truncate text-[16px] font-semibold">{a.company}</span>
+                        <span className="block truncate text-muted">{a.role ?? "Role not set"}</span>
+                        {a.stale && <span className="block text-amber-text">Quiet for {daysSince(a.last_event_at ?? a.applied_at)} days</span>}
+                      </span>
+                      <span className="flex-none text-right"><StatusChip status={a.status} /><span className="block text-muted">{formatRelative(a.last_event_at ?? a.created_at)}</span></span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+            {list.hasNextPage && <div className="p-3"><Button className="w-full" onClick={() => list.fetchNextPage()} disabled={list.isFetchingNextPage}>{list.isFetchingNextPage ? "Loading…" : "Show more"}</Button></div>}
           </Card>
-        )}
-      </div>
-
-      <ApplicationForm open={adding} onClose={() => setAdding(false)} onSaved={(a) => navigate(`/applications/${a.id}${qs}`)} />
+          {wide && shown !== null && <ApplicationDetail key={shown} id={shown} onClose={() => navigate(`/applications${qs || "?tab=tracked"}`)} />}
+        </div>
+      )}
     </>
   );
 }
@@ -223,75 +174,50 @@ function ApplicationDetail({ id, onClose }: { id: number; onClose: () => void })
   });
 
   const a: Application | undefined = app.data;
+  const wide = useWide();
+  const back = !wide && <button type="button" onClick={onClose} className="lnk -mb-3 inline-flex min-h-11 cursor-pointer items-center gap-1.5 self-start"><ChevronLeft size={16} />All applications</button>;
+  if (app.isPending) return <div className="flex flex-col gap-6">{back}<Card className="pt-2"><SkeletonRows rows={4} label="Loading application" /></Card></div>;
+  if (app.isError || !a) return <div className="flex flex-col gap-6">{back}<Card><ErrorState onRetry={() => app.refetch()} message="This application couldn’t be loaded. It may have been deleted." /></Card></div>;
+
   return (
-    <Card as="aside" className="min-w-0 flex-[1_1_340px] overflow-hidden" aria-label="Application detail">
-      <div className="flex items-center justify-between border-b border-line px-3 py-2 lg:hidden">
-        <Button variant="quiet" size="sm" onClick={onClose}><ChevronLeft size={16} />All applications</Button>
-      </div>
-      {app.isPending ? (
-        <SkeletonRows rows={3} label="Loading application" />
-      ) : app.isError || !a ? (
-        <ErrorState onRetry={() => app.refetch()} message="This application couldn’t be loaded. It may have been deleted." />
-      ) : (
-        <div className="fade-in">
-          <StatusBanner status={a.status} />
-          <div className="flex flex-col gap-2 border-b border-line px-5 pt-4 pb-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <StatusChip status={a.status} />
-              <label className="relative">
-                <span className="sr-only">Change status</span>
-                <select
-                  value={a.status}
-                  disabled={setStatus.isPending}
-                  onChange={(e) => setStatus.mutate(e.target.value as Status)}
-                  className="h-8 cursor-pointer appearance-none rounded-lg border border-line bg-transparent pr-7 pl-2.5 text-[12.5px] font-medium text-ink-2"
-                >
-                  {STATUS_ORDER.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
-                </select>
-                <span className="pointer-events-none absolute top-2 right-2 text-muted" aria-hidden="true">▾</span>
-              </label>
-            </div>
-            <h2 className="m-0 text-[19px] font-semibold tracking-[-0.01em]">{a.company}</h2>
-            <p className="m-0 text-[13.5px] text-ink-2">
-              {a.role ?? <button type="button" onClick={() => setEditing(true)} className="cursor-pointer border-0 bg-transparent p-0 font-medium text-accent-text underline">Add the role you applied for</button>} · via {a.source === "manual" ? "direct" : a.source}
-            </p>
+    <div className="fade-in flex min-w-0 flex-col gap-6">
+      {back}
+      <Card as="article" className="flex flex-col gap-8 p-5 sm:p-8" aria-label="Application detail">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 flex-[1_1_260px]">
+            <h2 className="h-item m-0 break-words">{a.company}</h2>
+            <p className="m-0 mt-1.5 text-[16px]">{a.role ?? <button type="button" onClick={() => setEditing(true)} className="lnk cursor-pointer">Add the role you applied for</button>}</p>
+            <p className="m-0 text-muted">{a.applied_at ? `Applied ${formatShort(a.applied_at)}` : "Date not set"}{a.source === "manual" ? "" : `, through ${SOURCE[a.source] ?? a.source}`}</p>
           </div>
+          <span className="relative inline-flex items-center">
+            <span className="pointer-events-none absolute left-5 z-10 flex"><Bead tone={STATUS_THEME[a.status].dot} status={a.status} /></span>
+            <SelectBox raised aria-label="Change status" value={a.status} disabled={setStatus.isPending} onChange={(e) => setStatus.mutate(e.target.value as Status)} className="!pl-10">
+              {STATUS_ORDER.map((x) => <option key={x} value={x}>{STATUS_LABEL[x]}</option>)}
+            </SelectBox>
+          </span>
+        </div>
 
-          <dl className="m-0 grid grid-cols-2 gap-3 border-b border-line px-5 py-3.5 tabular-nums">
-            <div><dt className="text-[12px] text-muted">Next action</dt><dd className="m-0 font-semibold">{a.next_action ?? "None set"}</dd></div>
-            <div><dt className="text-[12px] text-muted">Applied</dt><dd className="m-0 font-semibold">{a.applied_at ? (a.source === "manual" ? formatShort(a.applied_at) : formatDateTime(a.applied_at)) : "—"} · {daysSince(a.applied_at)} days ago</dd></div>
-            <div><dt className="text-[12px] text-muted">Last update</dt><dd className="m-0 font-semibold">{a.last_event_at ? formatDateTime(a.last_event_at) : "—"}</dd></div>
-          </dl>
-          {a.stale && (
-            <p className="m-0 border-b border-line bg-amber-soft px-5 py-2.5 text-[13px] font-medium text-amber-text">
-              No activity for {daysSince(a.last_event_at ?? a.applied_at)} days. A polite follow-up might help.
-            </p>
-          )}
+        {a.stale && <p className="well m-0 rounded-[14px] px-5 py-3.5 font-medium text-amber-text">No reply for {daysSince(a.last_event_at ?? a.applied_at)} days. A polite follow-up might help.</p>}
+        {a.next_action && <p className="well m-0 rounded-[14px] px-5 py-3.5"><span className="text-muted">Next: </span><span className="font-semibold">{a.next_action}</span></p>}
 
-          <InterviewPanel appId={a.id} onChanged={refresh} />
-
-          <div className="px-5 py-4">
-            <h3 className="mt-0 mb-2.5 text-[13.5px] font-semibold">Timeline</h3>
-            {timeline.isPending ? (
-              <p className="m-0 text-muted">Loading…</p>
-            ) : (
+        <div className="grid gap-8 xl:grid-cols-2">
+          <section aria-labelledby="d-history">
+            <h3 id="d-history" className="h-sec m-0 mb-3">What happened</h3>
+            {timeline.isPending ? <p className="m-0 text-muted">Loading…</p> : (
               <ol className="m-0 list-none p-0">
                 {timeline.data?.items.map((e, i, arr) => {
                   const canUndo = e.type.startsWith("status:") && !e.undone && e.prev_status && Date.now() / 1000 - e.at < 86400;
                   return (
-                    <li key={e.id} className="grid grid-cols-[16px_minmax(0,1fr)] gap-3">
-                      <span className="flex flex-col items-center">
-                        <span className={cx("mt-1.5 size-2.5 rounded-full", e.type.startsWith("status:") && !e.undone ? "bg-accent" : "bg-line-strong")} />
-                        {i < arr.length - 1 && <span className="w-px flex-1 bg-line" />}
-                      </span>
-                      <div className="pb-3.5">
-                        <p className={cx("m-0 font-medium", e.undone === 1 && "text-muted line-through")}>{eventLabel(e.type, e.prev_status)}</p>
-                        <p className="m-0 text-[12.5px] text-muted">{formatDateTime(e.at)} · {formatRelative(e.at)} · {e.auto_applied ? "automatic, from email" : "by you"}</p>
-                        {e.gmail_id && e.account_id && (
-                          <Button size="sm" variant="quiet" className="mt-1" onClick={() => setViewMail({ accountId: e.account_id as number, gmailId: e.gmail_id as string })}>View email</Button>
-                        )}
-                        {canUndo && (
-                          <Button size="sm" className="mt-1.5" onClick={() => undo.mutate(e.id)} disabled={undo.isPending}>Undo</Button>
+                    <li key={e.id} className="grid grid-cols-[14px_minmax(0,1fr)] gap-3.5">
+                      <span className="flex flex-col items-center"><Bead tone={e.type.startsWith("status:") && !e.undone ? "bg-accent" : "bg-track"} className="mt-[7px]" />{i < arr.length - 1 && <span className="mt-1 w-px flex-1 bg-line-strong" />}</span>
+                      <div className="pb-5">
+                        <p className={cx("m-0 font-semibold", e.undone === 1 && "text-muted line-through")}>{eventLabel(e.type, e.prev_status)}</p>
+                        <p className="m-0 text-muted">{formatDateTime(e.at)}, {e.auto_applied ? "from an email" : "by you"}</p>
+                        {(canUndo || (e.gmail_id && e.account_id)) && (
+                          <div className="mt-2 flex flex-wrap gap-2.5">
+                            {e.gmail_id && e.account_id && <Button size="sm" onClick={() => setViewMail({ accountId: e.account_id as number, gmailId: e.gmail_id as string })}>View email</Button>}
+                            {canUndo && <Button size="sm" onClick={() => undo.mutate(e.id)} disabled={undo.isPending}>Undo</Button>}
+                          </div>
                         )}
                       </div>
                     </li>
@@ -299,78 +225,72 @@ function ApplicationDetail({ id, onClose }: { id: number; onClose: () => void })
                 })}
               </ol>
             )}
-          </div>
-
-          <div className="flex flex-col gap-2 border-t border-line px-5 py-4">
-            <TextArea
-              label="Private notes · encrypted"
-              rows={3}
-              maxLength={5000}
-              value={notes ?? a.notes ?? ""}
-              onChange={(e) => setNotes(e.target.value)}
-            />
-            {notes !== null && notes !== (a.notes ?? "") && (
-              <div className="flex justify-end gap-2">
-                <Button size="sm" onClick={() => setNotes(null)}>Discard</Button>
-                <Button size="sm" variant="primary" onClick={() => saveNotes.mutate(notes)} disabled={saveNotes.isPending}>Save notes</Button>
-              </div>
-            )}
-          </div>
-
-          <div className="flex flex-wrap justify-between gap-2 border-t border-line bg-sunken px-5 py-3">
-            <Button size="sm" onClick={() => setEditing(true)}>Edit details</Button>
-            <Button size="sm" variant="quiet" onClick={() => setConfirmDelete(true)}><TrashIcon size={14} />Delete</Button>
-          </div>
-          {viewMail && <MailViewer accountId={viewMail.accountId} gmailId={viewMail.gmailId} onClose={() => setViewMail(null)} />}
-          <ApplicationForm open={editing} onClose={() => setEditing(false)} existing={a} />
-          <ConfirmDialog
-            open={confirmDelete}
-            onClose={() => setConfirmDelete(false)}
-            title={`Delete ${a.company}?`}
-            body="This removes the application, its timeline and its notes. It can’t be undone."
-            confirmLabel="Delete application"
-            danger
-            onConfirm={() => remove.mutate()}
-          />
+          </section>
+          <InterviewPanel appId={a.id} onChanged={refresh} />
         </div>
-      )}
-    </Card>
+
+        <div className="flex flex-col gap-3 border-t border-line pt-6">
+          <TextArea label="Private notes · encrypted" rows={4} maxLength={5000} value={notes ?? a.notes ?? ""} onChange={(e) => setNotes(e.target.value)} />
+          {notes !== null && notes !== (a.notes ?? "") && (
+            <div className="flex gap-3">
+              <Button variant="primary" onClick={() => saveNotes.mutate(notes)} disabled={saveNotes.isPending}>Save notes</Button>
+              <Button variant="quiet" onClick={() => setNotes(null)}>Discard</Button>
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap gap-3 border-t border-line pt-6">
+          <Button onClick={() => setEditing(true)}>Edit details</Button>
+          <Button variant="danger" onClick={() => setConfirmDelete(true)}>Delete</Button>
+        </div>
+      </Card>
+
+      <MuseFindings appId={a.id} company={a.company} role={a.role} />
+
+      {viewMail && <MailViewer accountId={viewMail.accountId} gmailId={viewMail.gmailId} onClose={() => setViewMail(null)} />}
+      <ApplicationForm open={editing} onClose={() => setEditing(false)} existing={a} />
+      <ConfirmDialog open={confirmDelete} onClose={() => setConfirmDelete(false)} title={`Delete ${a.company}?`} body="This removes the application, its history and its notes. It can’t be undone." confirmLabel="Delete application" danger onConfirm={() => remove.mutate()} />
+    </div>
   );
 }
 
-const TABS = [
-  { key: "apply", label: "Apply today" },
-  { key: "other", label: "Other jobs" },
-  { key: "tracked", label: "Tracked" },
-  { key: "board", label: "Board" },
-] as const;
+const TAB_KEYS = ["apply", "other", "tracked", "board"] as const;
 
-/** Applications: opens on "Apply today" (good matches ready to apply); the rest keep their filters on the other tabs. */
+/** Opens on "Apply today" (good matches ready to apply). Links that carry a filter land on the tracked list. */
 export function ApplicationsPage() {
   const { id } = useParams();
+  const wide = useWide();
+  const navigate = useNavigate();
   const [params] = useSearchParams();
   const asked = params.get("tab");
   const filtered = ["status", "stale", "q"].some((k) => params.has(k));
-  const tab: "apply" | "other" | "tracked" | "board" = id ? "tracked" : asked === "other" || asked === "tracked" || asked === "apply" || asked === "board" ? asked : filtered ? "tracked" : "apply";
+  const tab = id ? "tracked" : (TAB_KEYS.find((k) => k === asked) ?? (filtered ? "tracked" : "apply"));
+  const [adding, setAdding] = useState(false);
   const queue = useQuery({ queryKey: ["jobs", "queue", ""], queryFn: api.jobQueue, staleTime: 30_000 });
+  const summary = useQuery({ queryKey: ["summary"], queryFn: api.summary });
   const ready = queue.data?.items.length ?? 0;
+  const total = Object.values(summary.data?.counts ?? {}).reduce((x, y) => x + (y ?? 0), 0);
+  const jobs = tab === "apply" || tab === "other";
+  const quiet = summary.data?.stale ?? 0;
+  const subtitle = tab === "apply" ? (queue.data ? `${ready} good match${ready === 1 ? "" : "es"} ready to apply for. You always apply yourself.` : "Good matches, best first.")
+    : tab === "other" ? "Everything else GRU found that could suit you."
+    : tab === "board" ? "Drag a card to move it, or use its menu."
+    : summary.data ? `${total} tracked. ${quiet === 0 ? "None need a follow-up." : quiet === 1 ? "1 needs a follow-up." : `${quiet} need a follow-up.`}` : "Everything you’ve applied for.";
   return (
     <>
-      <div role="tablist" aria-label="Applications" className="flex gap-1 sm:gap-1.5">
-        {TABS.map((t) => (
-          <Link
-            key={t.key}
-            role="tab"
-            aria-selected={tab === t.key}
-            to={t.key === "apply" ? "/applications" : `/applications?tab=${t.key}`}
-            className={cx("inline-flex h-9 min-w-0 flex-none items-center gap-1.5 rounded-full border px-3 text-[12.5px] font-medium whitespace-nowrap no-underline sm:px-4 sm:text-[13.5px]", tab === t.key ? "border-ink bg-ink text-bg" : "border-line bg-surface text-ink-2 hover:text-ink")}
-          >
-            {t.label}
-            {t.key === "apply" && ready > 0 && <span className={cx("grid min-w-5 place-items-center rounded-full px-1.5 text-[11.5px] font-semibold tabular-nums", tab === "apply" ? "bg-bg text-ink" : "bg-accent text-accent-ink")}>{ready}</span>}
-          </Link>
-        ))}
-      </div>
-      {tab === "tracked" ? <TrackedApplications /> : tab === "board" ? <PipelineBoard /> : <JobsPanel key={tab} mode={tab} />}
+      {(wide || !id) && (
+        <>
+          <PageHeader title={jobs ? "Jobs" : "Applications"} subtitle={subtitle} actions={<Button variant={jobs ? "secondary" : "primary"} onClick={() => setAdding(true)}><PlusIcon size={16} />{jobs ? "Add job" : "Add application"}</Button>} />
+          <Segmented label="Jobs and applications" value={tab} items={[
+            { key: "apply", label: "Apply today", to: "/applications", count: ready },
+            { key: "other", label: "Other jobs", to: "/applications?tab=other" },
+            { key: "tracked", label: "Tracked", to: "/applications?tab=tracked", count: total },
+            { key: "board", label: "Board", to: "/applications?tab=board" },
+          ]} />
+        </>
+      )}
+      {tab === "tracked" ? <TrackedApplications onAdd={() => setAdding(true)} /> : tab === "board" ? <PipelineBoard /> : <JobsPanel key={tab} mode={tab} adding={adding} onAdded={() => setAdding(false)} />}
+      {!jobs && <ApplicationForm open={adding} onClose={() => setAdding(false)} onSaved={(a) => navigate(`/applications/${a.id}?status=all`)} />}
     </>
   );
 }

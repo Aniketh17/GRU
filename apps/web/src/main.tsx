@@ -1,4 +1,5 @@
-import "@fontsource-variable/inter";
+import "@fontsource-variable/hanken-grotesk";
+import "@fontsource-variable/newsreader/opsz.css";
 import "./styles.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, useEffect } from "react";
@@ -58,7 +59,7 @@ const router = createBrowserRouter([
       { index: true, element: <TodayPage /> },
       { path: "applications", element: <ApplicationsPage /> },
       { path: "applications/:id", element: <ApplicationsPage /> },
-      { path: "review", lazy: async () => ({ Component: (await import("./pages/Review.tsx")).ReviewPage }) },
+      { path: "review", element: <Navigate to="/inbox" replace /> },
       { path: "jobs", element: <JobsRedirect /> },
       { path: "jobs/:id", lazy: async () => ({ Component: (await import("./pages/JobWorkspace.tsx")).JobWorkspacePage }) },
       { path: "inbox", lazy: async () => ({ Component: (await import("./pages/Inbox.tsx")).InboxPage }) },
@@ -67,7 +68,7 @@ const router = createBrowserRouter([
       { path: "agenda", lazy: async () => ({ Component: (await import("./pages/Agenda.tsx")).AgendaPage }) },
       { path: "calendar", lazy: async () => ({ Component: (await import("./pages/Calendar.tsx")).CalendarPage }) },
       { path: "notes", lazy: async () => ({ Component: (await import("./pages/Notes.tsx")).NotesPage }) },
-      { path: "people", lazy: async () => ({ Component: (await import("./pages/People.tsx")).PeoplePage }) },
+      { path: "people", element: <Navigate to="/network?tab=recruiters" replace /> },
       { path: "more", element: <MorePage /> },
       { path: "settings", lazy: async () => ({ Component: (await import("./pages/Settings.tsx")).SettingsPage }) },
       { path: "*", element: <NotFoundPage /> },

@@ -2,6 +2,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../app.ts";
+import type { Db } from "../db/client.ts";
 import { nowSec } from "../env.ts";
 import { safeJson } from "../http/hygiene.ts";
 import { decJson, encJson } from "../lib/enc.ts";
@@ -65,6 +66,26 @@ async function present(env: AppEnv["Bindings"], r: Row) {
     prep: prep?.text ?? null, debrief,
   };
 }
+
+/** Puts a confirmed interview in the calendar: completes the one GRU already proposed, or adds it. Ani's own prep notes are never overwritten. */
+export async function scheduleInterview(env: AppEnv["Bindings"], db: Db, appId: number, v: { start: number; format: string | null; link: string | null; people: string | null }, now: number, interviewId?: number): Promise<number> {
+  const open = await db.all<{ id: number; state: string; start_utc: number | null; prep_enc: string | null; link_enc: string | null }>(
+    "SELECT id, state, start_utc, prep_enc, link_enc FROM interviews WHERE app_id = ? AND state IN ('proposed','scheduled') ORDER BY id DESC LIMIT 10", appId);
+  const hit = open.find((i) => i.id === interviewId) ?? open.find((i) => i.start_utc !== null && Math.abs(i.start_utc - v.start) <= 3600) ?? open.find((i) => i.state === "proposed");
+  const id = hit?.id ?? (await db.first<{ id: number }>(
+    "INSERT INTO interviews (app_id, state, start_utc, tz, format, created_at, updated_at) VALUES (?, 'scheduled', ?, 'Pacific/Auckland', ?, ?, ?) RETURNING id", appId, v.start, v.format, now, now))?.id ?? 0;
+  const link = v.link && !hit?.link_enc ? await encJson(env, "interviews", "link_enc", id, { url: v.link, kind: linkKind(v.link) }) : null;
+  const prep = v.people && !hit?.prep_enc ? await encJson(env, "interviews", "prep_enc", id, { text: `With: ${v.people}` }) : null;
+  await db.batch([
+    db.stmt("UPDATE interviews SET state = 'scheduled', start_utc = ?, format = COALESCE(?, format, 'video'), link_enc = COALESCE(link_enc, ?), prep_enc = COALESCE(prep_enc, ?), updated_at = ? WHERE id = ?", v.start, v.format, link, prep, now, id),
+    db.stmt("INSERT INTO events (app_id, type, at, created_at) VALUES (?, 'interview_scheduled', ?, ?)", appId, now, now),
+  ]);
+  return id;
+}
+const linkKind = (url: string): string => {
+  const h = new URL(url).hostname;
+  return /zoom\.us$/.test(h) ? "Zoom" : /meet\.google\.com$/.test(h) ? "Google Meet" : /teams\.(microsoft|live)\.com$/.test(h) ? "Teams" : "meeting";
+};
 
 interviewRoutes.get("/", async (c) => {
   const db = c.get("db");

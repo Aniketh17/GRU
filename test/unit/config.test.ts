@@ -82,7 +82,7 @@ describe("dependencies", () => {
 
   it("ships only justified runtime dependencies (D-036)", () => {
     assert.deepEqual(Object.keys(pkg.dependencies ?? {}).sort(), [
-      "@fontsource-variable/inter", "@tanstack/react-query", "hash-wasm", "hono", "mammoth", "pdfjs-dist", "react", "react-dom", "react-router", "zod",
+      "@fontsource-variable/hanken-grotesk", "@fontsource-variable/newsreader", "@tanstack/react-query", "hash-wasm", "hono", "mammoth", "pdfjs-dist", "react", "react-dom", "react-router", "zod",
     ]);
   });
 

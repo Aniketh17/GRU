@@ -38,7 +38,7 @@ test("every page renders with data and no browser errors", async ({ page }) => {
 
   await page.goto("/");
   await expect(page.getByRole("heading", { name: /, Ani$/ })).toBeVisible();
-  await expect(page.getByText("Morning brief")).toBeVisible();
+  await expect(page.getByText(/^(Do this first|All clear)$/)).toBeVisible();
 
   // Clicking a card on Today opens the application detail (this used to crash).
   await page.locator('a[href*="/applications/"][href*="status=all"]').first().click(); // Recent activity card: shares a URL filter with the list page
@@ -52,7 +52,7 @@ test("every page renders with data and no browser errors", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Graduate Backend Engineer" })).toBeVisible();
 
   for (const [path, text] of [
-    ["/applications", "Apply today"], ["/applications?tab=other", "Other jobs"], ["/jobs", "Other jobs"], ["/agenda", "Agenda"], ["/calendar", "Calendar"], ["/people", "People"], ["/notes", "Notes"], ["/more", "More"], ["/settings", "Settings"], ["/review", "Review"], ["/inbox", "Inbox"], ["/network", "Network"], ["/insights", "Insights"],
+    ["/applications", "Jobs"], ["/applications?tab=other", "Jobs"], ["/jobs", "Jobs"], ["/agenda", "Tasks"], ["/calendar", "Calendar"], ["/people", "Network"], ["/notes", "Notes"], ["/more", "More"], ["/settings", "Settings"], ["/review", "Inbox"], ["/inbox?tab=done", "Inbox"], ["/inbox", "Inbox"], ["/network", "Network"], ["/insights", "Insights"],
   ] as const) {
     await page.goto(path);
     await expect(page.getByRole("heading", { name: text, exact: true }).first()).toBeVisible();
@@ -72,7 +72,7 @@ test("every page renders with data and no browser errors", async ({ page }) => {
   await page.getByLabel("Role").fill("Data Engineer");
   await page.getByLabel("Company").fill("Smoke Robotics");
   await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page.getByText("Priya Nair").first().click();
+  await page.getByRole("button", { name: "Open Priya Nair" }).first().click();
   await page.getByRole("button", { name: "Draft it" }).click();
   await expect(page.getByLabel(/Draft \(edit freely\)/)).toHaveValue(/Hi Priya/);
   await page.keyboard.press("Escape");
@@ -84,7 +84,7 @@ test("every page renders with data and no browser errors", async ({ page }) => {
   await card.getByRole("combobox").selectOption("assessment");
   await expect(page.getByLabel("Assessment column").locator("article", { has: page.locator(`a[href^="/applications/${app.id}?"]`) })).toBeVisible();
   await page.goto("/insights");
-  await expect(page.getByText("Application funnel")).toBeVisible();
+  await expect(page.getByText("How far your applications got")).toBeVisible();
 
   // Accessibility basics on every page: every button, link and form field has an accessible name.
   for (const path of ["/", "/applications", "/network", "/insights", "/inbox", "/calendar", "/settings"]) {
@@ -104,19 +104,22 @@ test("every page renders with data and no browser errors", async ({ page }) => {
 
   await page.goto("/applications?tab=other");
   await expect(page.getByText("Graduate Backend Engineer").first()).toBeVisible();
-  // The job workspace: a card opens its own page with Fit and Insights tabs.
-  await page.getByText("Graduate Backend Engineer").first().click();
+  // The job workspace: a card opens its own page with Fit and History tabs.
+  await page.getByRole("button", { name: /Graduate Backend Engineer/ }).first().click();
+  // On a computer that opens the job beside the list; its title leads to the job's own page.
+  if (test.info().project.name === "desktop") await page.getByRole("heading", { name: "Graduate Backend Engineer" }).getByRole("link").click();
+  await page.waitForURL("**/jobs/*");
   await expect(page.getByRole("heading", { name: "Graduate Backend Engineer" })).toBeVisible();
   await page.getByRole("tab", { name: "Fit" }).click();
-  await expect(page.getByText(/Strengths from your resume|Gaps/).first()).toBeVisible();
-  await page.getByRole("tab", { name: "Tailor CV" }).click();
+  await expect(page.getByText(/What fits|What’s missing/).first()).toBeVisible();
+  await page.getByRole("tab", { name: "Tailor resume" }).click();
   await expect(page.getByText("Keyword coverage")).toBeVisible();
   await expect(page.getByText(/Keywords missing or buried/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Write tailored bullets" })).toBeVisible();
   await page.getByRole("tab", { name: "Apply pack" }).click();
   await expect(page.getByText("Form answers")).toBeVisible();
   await expect(page.getByRole("button", { name: "Write answers" })).toBeVisible();
-  await page.getByRole("tab", { name: "Insights" }).click();
+  await page.getByRole("tab", { name: "History" }).click();
   await expect(page.getByText("Have I applied already?")).toBeVisible();
   await expect(page.getByText("No match found among your applications.")).toBeVisible();
   await page.goto("/notes");
@@ -150,7 +153,7 @@ trailer<</Root 1 0 R/Size 6>>
   await dialog.locator('input[type="file"]').setInputFiles({ name: "cv.txt", mimeType: "text/plain", buffer: Buffer.from("Graduate engineer. TypeScript, React, Docker, Git and testing projects in Auckland.") });
   await expect(dialog.getByLabel(/Resume text/)).toHaveValue(/TypeScript, React/);
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("Active", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("In use", { exact: true }).first()).toBeVisible();
 });
 
 test("voice assistant: a typed command becomes a confirm card, and nothing is saved until tapped", async ({ page }) => {
@@ -239,13 +242,13 @@ test("calendar shows the day's items, offers the private feed, and a new feed li
   await api(page, "/api/tasks", { title: "Calendar smoke task", due_at: Math.floor(Date.now() / 1000) + 600 });
   await page.goto("/calendar");
   await expect(page.getByRole("heading", { name: "Calendar", exact: true })).toBeVisible();
-  await expect(page.getByText("Calendar smoke task").first()).toBeVisible();
-  const feedLink = page.getByRole("link", { name: "Subscribe in Apple Calendar" });
+  await expect(page.getByText("Calendar smoke task").filter({ visible: true }).first()).toBeVisible();
+  const feedLink = page.getByRole("link", { name: "Add to Apple Calendar" });
   await expect(feedLink).toHaveAttribute("href", /^webcal:\/\/.+\/cal\/[A-Za-z0-9_-]+\.ics$/);
   const first = await feedLink.getAttribute("href");
   const path = new URL(first!.replace("webcal:", "http:")).pathname;
   expect((await page.request.get(path)).status()).toBe(200);
-  await page.getByRole("button", { name: /Create a new link/ }).click();
+  await page.getByRole("button", { name: /Make a new link/ }).click();
   await expect(feedLink).not.toHaveAttribute("href", first!);
   expect((await page.request.get(path)).status()).toBe(404);
 });
@@ -294,28 +297,29 @@ test("Applications opens on 'Apply today' with good matches ready to apply; the 
   await api(page, "/api/jobs", { title: "Senior Truck Driver Not A Match", company: "Haulage", location: "London", url: "https://www.seek.co.nz/job/99887755", description: "Requirements: forklift licence, 10+ years driving. ".repeat(4) });
   await page.goto("/applications");
   await expect(page.getByRole("tab", { name: /Apply today/ })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("heading", { name: "Apply today", exact: true })).toBeVisible();
   const card = page.getByText("Graduate Data Analyst Apply Today").first();
   await expect(card).toBeVisible();
-  await expect(page.getByRole("link", { name: /^Apply ↗$/ }).first()).toHaveAttribute("href", /seek\.co\.nz\/job\/99887766/);
+  await card.click(); // opens it beside the list (computer) or on its own page (phone); the first one is already open
+  await expect(page.getByRole("link", { name: "Apply on their site" }).first()).toHaveAttribute("href", /seek\.co\.nz\/job\/99887766/);
+  await page.goto("/applications");
+  await expect(card).toBeVisible();
   await expect(page.getByText("Senior Truck Driver Not A Match")).toHaveCount(0); // not a good match: not on today's list
 
   await page.getByRole("tab", { name: "Other jobs" }).click();
   await page.getByLabel("Show").selectOption("skipped"); // GRU's honest verdict: 10+ years asked, so Skip, with the reason
   await expect(page.getByText("Senior Truck Driver Not A Match").first()).toBeVisible();
-  await expect(page.getByText(/asks for 10\+ years/).first()).toBeVisible();
-  await expect(page.getByLabel("Match")).toBeVisible();
+  await expect(page.getByText(/asks for 10\+ years/i).first()).toBeVisible();
+  await expect(page.getByLabel("Match", { exact: true })).toBeVisible();
   await page.getByRole("tab", { name: "Tracked" }).click();
   await expect(page.getByRole("button", { name: "Add application", exact: true })).toBeVisible();
-  await expect(page.getByRole("group", { name: "Filter by status" })).toBeVisible();
+  await expect(page.getByLabel("Which applications")).toBeVisible();
 });
 
-test("each status has its own colour, and the banner changes when the status changes", async ({ page }) => {
+test("each status has its own colour, and it changes when the status does", async ({ page }) => {
   await login(page);
   const app = (await api(page, "/api/applications", { company: "Banner Test Ltd", role: "Engineer", status: "applied" })) as { id: number };
   await page.goto(`/applications/${app.id}?tab=tracked&status=all`);
-  const banner = page.getByRole("status").filter({ hasText: "Applied" }).first();
-  await expect(banner).toHaveAttribute("data-status", "applied");
+  await expect(page.locator('[data-status="applied"]')).toBeVisible();
   const colours: Record<string, string> = {};
   const read = (status: string) => page.locator(`[data-status="${status}"]`).first().evaluate((el) => getComputedStyle(el).backgroundColor);
   colours.applied = await read("applied");
@@ -339,7 +343,8 @@ test("Refresh: the button and pulling down both check Gmail now and reload what'
   await page.goto("/");
   await expect(page.getByRole("heading", { name: /, Ani$/ })).toBeVisible();
 
-  await page.getByRole("button", { name: "Refresh" }).first().click();
+  if (test.info().project.name === "phone") await page.goto("/more"); // on a phone the button lives under More
+  await page.getByRole("button", { name: "Refresh" }).click();
   await expect(page.getByText("Checked Gmail. 3 older emails are still being read in the background.")).toBeVisible();
   expect(syncs).toBe(1);
 

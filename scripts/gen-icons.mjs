@@ -1,11 +1,23 @@
-// Generates GRU's PNG app icons (no image libraries): dark tile + teal progress ring,
+// Generates GRU's PNG app icons (no image libraries): green tile with the harbour-hill mark,
 // matching public/icons/favicon.svg. Run: node scripts/gen-icons.mjs
 import { writeFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 
-const BG = [0x16, 0x18, 0x1b];
-const TRACK = [0x3a, 0x40, 0x48];
-const ACCENT = [0x5d, 0xbf, 0xb1];
+const TOP = [0x3a, 0x5a, 0x48];
+const BOTTOM = [0x23, 0x3a, 0x2d];
+const MARK = [0xf3, 0xea, 0xd8];
+// The mark in 34-unit space: a hill (two curves) over a waterline, drawn with a round 2.6-unit stroke.
+const curve = (p0, p1, p2, p3) => Array.from({ length: 25 }, (_, i) => { const t = i / 24, m = 1 - t; return [0, 1].map((k) => m * m * m * p0[k] + 3 * m * m * t * p1[k] + 3 * m * t * t * p2[k] + t * t * t * p3[k]); });
+const LINES = [[...curve([3, 23.5], [8, 23.5], [10, 13.5], [17, 13.5]), ...curve([17, 13.5], [24, 13.5], [26, 23.5], [31, 23.5])], [[7, 28.5], [27, 28.5]]];
+function distance(x, y) {
+  let best = Infinity;
+  for (const l of LINES) for (let i = 1; i < l.length; i++) {
+    const [ax, ay] = l[i - 1], [bx, by] = l[i], dx = bx - ax, dy = by - ay;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+    best = Math.min(best, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+  }
+  return best;
+}
 
 function crc32(buf) {
   let c, crc = 0xffffffff;
@@ -51,18 +63,11 @@ function sample(u, v, { rounded, scale }) {
     const r = 15, dx = Math.max(Math.abs(u - c) - (c - r), 0), dy = Math.max(Math.abs(v - c) - (c - r), 0);
     if (dx * dx + dy * dy > r * r) return null;
   }
-  const x = (u - c) / scale, y = (v - c) / scale;
-  const d = Math.hypot(x, y);
-  if (Math.abs(d - 17) <= 3) {
-    // Angle from 12 o'clock, clockwise, in degrees.
-    let ang = (Math.atan2(x, -y) * 180) / Math.PI;
-    if (ang < 0) ang += 360;
-    return ang <= 232 ? ACCENT : TRACK;
-  }
-  // Rounded cap at the arc's start (top) and end.
-  const caps = [[0, -17], [17 * Math.sin((232 * Math.PI) / 180), -17 * Math.cos((232 * Math.PI) / 180)]];
-  for (const [px, py] of caps) if (Math.hypot(x - px, y - py) <= 3) return ACCENT;
-  return BG;
+  // 34-unit mark, centred and drawn at 1.3x on the 64-unit tile.
+  const x = (u - c) / (1.3 * scale) + 17, y = (v - c) / (1.3 * scale) + 21;
+  if (distance(x, y) <= 1.3) return MARK;
+  const t = v / 64;
+  return TOP.map((n, k) => n + (BOTTOM[k] - n) * t);
 }
 
 function render(size, opts) {

@@ -22,7 +22,7 @@ GRU is a single-user, phone-first PWA that addresses its user as **Ani**. One Cl
 | Component | Tech | Plan / cost |
 |---|---|---|
 | API + scheduler | Cloudflare Worker, TypeScript strict, Hono, Zod | Workers Free |
-| Web app | Vite + React 19 + Tailwind 4 + TanStack Query + React Router, self-hosted Inter; PWA (manifest, asset-only service worker) | Static assets: free, unlimited |
+| Web app | Vite + React 19 + Tailwind 4 + TanStack Query + React Router, self-hosted Newsreader and Hanken Grotesk; PWA (manifest, asset-only service worker) | Static assets: free, unlimited |
 | Database | D1, numbered SQL migrations, no ORM | D1 Free |
 | Scheduling | 1 Cron Trigger `*/5 * * * *` | Free (1 of 5) |
 | Notifications | ntfy.sh behind a `Notifier` interface (fixed enum → constant strings) | Free, no account |

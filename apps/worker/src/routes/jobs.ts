@@ -171,6 +171,12 @@ async function scoreAndSave(env: Env, db: Db, resume: ActiveResume, j: JobRow, n
   return m;
 }
 
+/** Judges one vacancy again after its text arrived. */
+export async function rescoreJob(env: Env, db: Db, id: number, now: number): Promise<void> {
+  const [resume, j] = await Promise.all([activeResume(env, db), db.first<JobRow>(`SELECT ${JOB_COLS} FROM jobs WHERE id = ?`, id)]);
+  if (resume && j) await scoreAndSave(env, db, resume, j, now);
+}
+
 /** Scores up to `limit` vacancies that have no match for the active resume yet (CPU-bounded; Workers Free = 10 ms). */
 async function scorePending(env: Env, db: Db, resume: ActiveResume, now: number, limit = 12): Promise<number> {
   const rows = await db.all<JobRow>(
@@ -337,8 +343,7 @@ jobRoutes.put("/:id/description", async (c) => {
   if (!j) return c.json({ error: "not_found" }, 404);
   const enc = await encText(c.env, "jobs", "description_enc", id, body.data.description);
   await db.run("UPDATE jobs SET description_enc = ?, updated_at = ? WHERE id = ?", enc, nowSec(), id);
-  const resume = await activeResume(c.env, db);
-  if (resume) await scoreAndSave(c.env, db, resume, { ...j, description_enc: enc }, nowSec());
+  await rescoreJob(c.env, db, id, nowSec());
   return c.json({ ok: true });
 });
 
@@ -412,6 +417,6 @@ jobRoutes.post("/:id/mark-applied", async (c) => {
 jobRoutes.delete("/:id", async (c) => {
   const id = Number(c.req.param("id"));
   const db = c.get("db");
-  await db.batch([db.stmt("DELETE FROM job_matches WHERE job_id = ?", id), db.stmt("DELETE FROM jobs WHERE id = ?", id)]);
+  await db.batch([db.stmt("DELETE FROM job_matches WHERE job_id = ?", id), db.stmt("DELETE FROM muse_tasks WHERE job_id = ?", id), db.stmt("DELETE FROM jobs WHERE id = ?", id)]);
   return c.json({ deleted: true });
 });

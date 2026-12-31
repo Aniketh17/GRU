@@ -6,54 +6,50 @@ import { useSearchParams } from "react-router";
 import { Modal } from "../components/Dialog.tsx";
 import { PlusIcon } from "../components/Icons.tsx";
 import { useToast } from "../components/Toast.tsx";
-import { Button, Card, EmptyState, Field, PageHeader, Pill, Select, SkeletonRows, TextArea, cx } from "../components/ui.tsx";
+import { Button, btnClass, Card, EmptyState, ErrorState, Field, PageHeader, Pill, Row, SectionTitle, Segmented, Select, SelectBox, SkeletonRows, TextArea, cx } from "../components/ui.tsx";
 import { api, type NetCompany, type NetPerson } from "../lib/api.ts";
 import { sweepBigFeeds } from "../lib/feedsweep.ts";
 import { formatRelative, formatShort } from "../lib/format.ts";
+import { Recruiters } from "./People.tsx";
 
 const CO_STATUS: [string, string][] = [["not_contacted", "Not contacted"], ["researching", "Researching"], ["contacted", "Contacted"], ["conversation", "In conversation"], ["referral", "Referral"], ["applied", "Applied"]];
 const STAGES: [string, string][] = [["to_reach", "To reach out"], ["drafted", "Message drafted"], ["sent", "Sent"], ["replied", "Replied"], ["call_booked", "Call booked"], ["call_done", "Call done"], ["thanked", "Thank-you sent"]];
 const feedLabel = (c: NetCompany): string =>
-  c.feed.status === "found" || c.feed.status === "big" ? `Job feed: ${c.feed.open ?? 0} open on ${c.feed.ats}`
-  : c.feed.status === "elsewhere" ? `Hires through ${c.feed.ats ?? "its own site"} (GRU can’t read it)`
-  : c.feed.status === "none" ? "No careers feed found"
-  : c.feed.status === "discover" ? "Checking their careers page…"
-  : c.feed.status === "error" ? "Job feed unreachable" : "Looking for a job feed…";
+  c.feed.status === "found" || c.feed.status === "big" ? `${c.feed.open ?? 0} open job${c.feed.open === 1 ? "" : "s"}`
+  : c.feed.status === "elsewhere" ? "GRU can’t read their careers page"
+  : c.feed.status === "none" ? "No careers page found"
+  : c.feed.status === "error" ? "Careers page not answering" : "Looking for their careers page";
 const label = (list: [string, string][], k: string): string => list.find(([x]) => x === k)?.[1] ?? k;
-const TABS = [["week", "This week"], ["companies", "Companies"], ["people", "People"]] as const;
-type Tab = (typeof TABS)[number][0];
+const TABS = [{ key: "week", label: "This week" }, { key: "people", label: "People" }, { key: "companies", label: "Companies" }, { key: "recruiters", label: "Recruiters" }] as const;
 
 export function NetworkPage() {
-  const [tab, setTab] = useState<Tab>("week");
-  const [personId, setPersonId] = useState<number | null>(null);
   const [params, setParams] = useSearchParams();
+  const [personId, setPersonId] = useState<number | null>(null);
+  const tab = TABS.find((t) => t.key === params.get("tab"))?.key ?? "week";
+  const setTab = (k: string) => setParams(k === "week" ? {} : { tab: k }, { replace: true });
   useEffect(() => {
     const p = Number(params.get("person"));
-    if (p > 0) { setPersonId(p); setTab("people"); const rest = new URLSearchParams(params); rest.delete("person"); setParams(rest, { replace: true }); }
+    if (p > 0) { setPersonId(p); setParams({ tab: "people" }, { replace: true }); }
   }, [params, setParams]);
   return (
-    <div className="mx-auto flex w-full max-w-[860px] flex-col gap-4">
-      <PageHeader title="Network" subtitle="Most internships come from people, not job boards. Learn about 100 companies, talk to the people doing the work, and ask about their work, never for a job. GRU keeps track; you do the reaching out." />
-      <div role="tablist" aria-label="Network sections" className="flex gap-1 border-b border-line">
-        {TABS.map(([k, name]) => (
-          <button key={k} role="tab" type="button" aria-selected={tab === k} onClick={() => setTab(k)}
-            className={cx("-mb-px cursor-pointer border-b-2 px-3 py-2 text-[13.5px]", tab === k ? "border-accent font-semibold text-ink" : "border-transparent text-muted hover:text-ink")}>{name}</button>
-        ))}
-      </div>
+    <>
+      <PageHeader title="Network" subtitle="Ask people about their work, not for a job. GRU keeps track and writes a first draft; you send it." />
+      <Segmented label="Network sections" items={TABS} value={tab} onChange={setTab} />
       {tab === "week" && <Week onOpen={setPersonId} />}
       {tab === "companies" && <Companies onOpenPerson={setPersonId} />}
       {tab === "people" && <People onOpen={setPersonId} />}
+      {tab === "recruiters" && <Recruiters />}
       {personId !== null && <PersonDialog id={personId} onClose={() => setPersonId(null)} />}
-    </div>
+    </>
   );
 }
 
 function Meter({ name, value, goal }: { name: string; value: number; goal: number }) {
   const pct = goal > 0 ? Math.min(100, Math.round((value / goal) * 100)) : 0;
   return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-baseline justify-between text-[13px]"><span>{name}</span><span className="tabular-nums"><strong>{value}</strong> / {goal}</span></div>
-      <span className="h-2 overflow-hidden rounded-sm bg-track"><span className={cx("block h-2", value >= goal && goal > 0 ? "bg-green" : "bg-accent")} style={{ width: `${pct}%` }} /></span>
+    <div>
+      <div className="mb-2 flex items-baseline justify-between gap-4"><span className="text-[16px]">{name}</span><span className="num text-[20px]">{value} of {goal}</span></div>
+      <span className="bar block" aria-hidden="true"><span className="bar-fill block" style={{ width: `${pct}%` }} /></span>
     </div>
   );
 }
@@ -63,50 +59,34 @@ function Week({ onOpen }: { onOpen: (id: number) => void }) {
   const toast = useToast();
   const q = useQuery({ queryKey: ["net", "overview"], queryFn: api.netOverview });
   const [goals, setGoals] = useState<{ outreach: number; conversations: number } | null>(null);
-  const save = useMutation({ mutationFn: api.netGoals, onSuccess: () => { setGoals(null); qc.invalidateQueries({ queryKey: ["net"] }); toast({ text: "Goals saved" }); } });
-  if (q.isPending) return <SkeletonRows rows={3} label="Loading" />;
+  const save = useMutation({ mutationFn: api.netGoals, onSuccess: () => { setGoals(null); void qc.invalidateQueries({ queryKey: ["net"] }); toast({ text: "Goals saved" }); } });
+  if (q.isPending) return <Card className="pt-2"><SkeletonRows rows={3} label="Loading your week" /></Card>;
   const o = q.data;
-  if (!o) return <Card className="p-4 text-[13px] text-muted">Couldn’t load your network.</Card>;
-  const g = goals ?? o.week.goals;
+  if (!o) return <Card><ErrorState onRetry={() => q.refetch()} /></Card>;
   return (
-    <div className="flex flex-col gap-3">
-      <Card className="flex flex-col gap-3 p-4">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="m-0 text-[14px] font-semibold">This week</h2>
-          {o.week.streak > 0 && <Pill tone="accent">{o.week.streak}-week streak</Pill>}
+    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <Card>
+        <SectionTitle>People to get back to</SectionTitle>
+        <div className="px-5 pb-3 sm:px-6">
+          {o.due.length === 0 ? <p className="m-0 border-t border-line py-4 text-muted">Nobody is waiting on you. A good next step is one new person at a company you like.</p> : o.due.map((p) => (
+            <Row key={p.id} title={p.name} note={[p.role, p.company].filter(Boolean).join(" at ") || label(STAGES, p.stage)} action={<><span className="text-muted">{label(STAGES, p.stage)}</span><Button size="sm" aria-label={`Open ${p.name}`} onClick={() => onOpen(p.id)}>Open</Button></>} />
+          ))}
         </div>
-        <Meter name="New people reached out to" value={o.week.outreach} goal={o.week.goals.outreach} />
-        <Meter name="Conversations had" value={o.week.conversations} goal={o.week.goals.conversations} />
-        <p className="m-0 text-[12.5px] text-muted">{o.week.thanks} thank-you{o.week.thanks === 1 ? "" : "s"} sent. Always thank people after a conversation: it’s what makes them remember you.</p>
-        <details>
-          <summary className="cursor-pointer text-[12.5px] text-accent-text">Change weekly goals</summary>
-          <div className="mt-2 grid grid-cols-2 gap-3">
-            <Field label="Outreach per week" type="number" min={0} max={50} value={g.outreach} onChange={(e) => setGoals({ ...g, outreach: Number(e.target.value) })} />
-            <Field label="Conversations per week" type="number" min={0} max={20} value={g.conversations} onChange={(e) => setGoals({ ...g, conversations: Number(e.target.value) })} />
-          </div>
-          <Button size="sm" className="mt-2" disabled={!goals} onClick={() => goals && save.mutate(goals)}>Save goals</Button>
-        </details>
       </Card>
-
-      <Card className="flex flex-col gap-2 p-4">
-        <h2 className="m-0 text-[14px] font-semibold">Follow-ups due</h2>
-        {o.due.length === 0 ? <p className="m-0 text-[13px] text-muted">Nothing due. Reach out to someone new, or add companies and people to get going.</p> : (
-          <ul className="m-0 flex list-none flex-col gap-2 p-0">
-            {o.due.map((p) => (
-              <li key={p.id}><button type="button" onClick={() => onOpen(p.id)} className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg bg-sunken px-3 py-2 text-left text-[13px]">
-                <span><strong>{p.name}</strong>{p.company ? ` · ${p.company}` : ""}<span className="block text-[12px] text-muted">{label(STAGES, p.stage)} · due {formatShort(p.next_followup_at)}</span></span>
-                <span className="text-accent-text">Open</span>
-              </button></li>
-            ))}
-          </ul>
-        )}
-      </Card>
-
-      <Card className="flex flex-col gap-2 p-4">
-        <h2 className="m-0 text-[14px] font-semibold">Your 100 companies</h2>
+      <Card className="flex flex-col gap-6 p-5 sm:p-6">
+        <div><h2 className="h-sec m-0">Your goals this week</h2>{o.week.streak > 1 && <p className="m-0 text-muted">{o.week.streak} weeks in a row so far</p>}</div>
+        <Meter name="New people contacted" value={o.week.outreach} goal={o.week.goals.outreach} />
+        <Meter name="Conversations" value={o.week.conversations} goal={o.week.goals.conversations} />
         <Meter name="Companies on your list" value={o.companies.total} goal={o.companies.target} />
-        <p className="m-0 text-[12.5px] text-muted">{o.people.total} {o.people.total === 1 ? "person" : "people"} tracked. A good rhythm: pick a company, read what they do, find two people who do the work you want, and ask each about their work.</p>
+        <div><Button onClick={() => setGoals(o.week.goals)}>Change goals</Button></div>
       </Card>
+      {goals && (
+        <Modal open onClose={() => setGoals(null)} title="Weekly goals">
+          <Field label="New people to contact" type="number" min={0} max={50} value={goals.outreach} onChange={(e) => setGoals({ ...goals, outreach: Number(e.target.value) })} />
+          <Field label="Conversations" type="number" min={0} max={20} value={goals.conversations} onChange={(e) => setGoals({ ...goals, conversations: Number(e.target.value) })} />
+          <Button variant="primary" disabled={save.isPending} onClick={() => save.mutate(goals)}>Save goals</Button>
+        </Modal>
+      )}
     </div>
   );
 }
@@ -123,40 +103,28 @@ function Companies({ onOpenPerson }: { onOpenPerson: (id: number) => void }) {
   const set = useMutation({ mutationFn: (v: { id: number; status: string }) => api.netPatchCompany(v.id, { status: v.status }), onSuccess: done });
   const items = q.data?.items ?? [];
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap gap-2">
-        <Button variant="primary" size="sm" className="rounded-full" onClick={() => setAdding(true)}><PlusIcon size={14} />Add companies</Button>
-        <Button size="sm" onClick={() => setStarter(true)}>Starter ideas</Button>
-        <Button size="sm" onClick={() => run.mutate()} disabled={run.isPending}>{run.isPending ? "Checking…" : "Check job feeds now"}</Button>
+    <>
+      <div className="flex flex-wrap gap-3">
+        <Button variant="primary" onClick={() => setAdding(true)}><PlusIcon size={16} />Add companies</Button>
+        <Button onClick={() => setStarter(true)}>Starter ideas</Button>
+        <Button onClick={() => run.mutate()} disabled={run.isPending}>{run.isPending ? "Checking…" : "Check for jobs now"}</Button>
       </div>
-      {items.length > 0 && <FeedSummary items={items} />}
-      {q.isPending ? <SkeletonRows rows={3} label="Loading" /> : items.length === 0 ? (
-        <Card><EmptyState title="Start your list of 100">Add companies you’d love to work at, import the ones you’ve already seen, or start from the ideas list.</EmptyState></Card>
+      {q.isPending ? <Card className="pt-2"><SkeletonRows rows={3} label="Loading companies" /></Card> : q.isError ? <Card><ErrorState onRetry={() => q.refetch()} /></Card> : items.length === 0 ? (
+        <Card><EmptyState title="Start your list of companies">Add places you’d love to work, or begin with the starter ideas. GRU checks their careers pages for you.</EmptyState></Card>
       ) : (
-        <ul className="m-0 flex list-none flex-col gap-2 p-0">
+        <Card className="px-5 pb-2 sm:px-6">
+          <FeedSummary items={items} />
           {items.map((c) => (
-            <li key={c.id}>
-              <Card className="flex items-center justify-between gap-3 p-3">
-                <button type="button" onClick={() => setOpen(c)} className="min-w-0 cursor-pointer text-left">
-                  <span className="block truncate text-[14.5px] font-semibold">{c.name}</span>
-                  <span className="block text-[12px] text-muted">{c.people} {c.people === 1 ? "person" : "people"}{c.source !== "manual" ? ` · ${c.source === "starter" ? "idea" : c.source === "application" ? "applied" : "seen hiring"}` : ""}</span>
-                  <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                    {c.open_jobs > 0 && <Pill tone="accent">{c.open_jobs} role{c.open_jobs === 1 ? "" : "s"} for you</Pill>}
-                    <span className="text-[11.5px] text-muted">{feedLabel(c)}</span>
-                  </span>
-                </button>
-                <select aria-label={`Status for ${c.name}`} value={c.status} onChange={(e) => set.mutate({ id: c.id, status: e.target.value })} className="h-8 rounded-lg border border-line bg-surface px-2 text-[12.5px]">
-                  {CO_STATUS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                </select>
-              </Card>
-            </li>
+            <Row key={c.id} title={<button type="button" onClick={() => setOpen(c)} className="cursor-pointer text-left font-semibold hover:underline">{c.name}</button>}
+              note={<>{c.people > 0 && `${c.people} ${c.people === 1 ? "person" : "people"}, `}{feedLabel(c)}</>}
+              action={<>{c.open_jobs > 0 && <Pill tone="accent">{c.open_jobs} for you</Pill>}<SelectBox raised aria-label={`Status for ${c.name}`} value={c.status} onChange={(e) => set.mutate({ id: c.id, status: e.target.value })} className="!min-h-10">{CO_STATUS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</SelectBox></>} />
           ))}
-        </ul>
+        </Card>
       )}
       {adding && <AddCompanies onClose={() => setAdding(false)} onDone={done} />}
       {starter && <Starter existing={items.map((c) => c.name.toLowerCase())} onClose={() => setStarter(false)} onDone={done} />}
       {open && <CompanyDialog company={open} onClose={() => setOpen(null)} onOpenPerson={(id) => { setOpen(null); onOpenPerson(id); }} />}
-    </div>
+    </>
   );
 }
 
@@ -183,16 +151,16 @@ function Starter({ existing, onClose, onDone }: { existing: string[]; onClose: (
   const toggle = (n: string) => setPicked((s) => { const x = new Set(s); if (x.has(n)) x.delete(n); else x.add(n); return x; });
   return (
     <Modal open onClose={onClose} title="Starter ideas">
-      <p className="m-0 text-[12.5px] text-muted">{q.data?.note ?? "Loading…"} Check each one is a fit and still active before reaching out.</p>
+      <p className="m-0 text-muted">{q.data?.note ?? "Loading…"} Check each one is a fit and still active before reaching out.</p>
       {startups.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-sunken p-3">
-          <span className="text-[13px]"><strong>NZ startups and tech companies</strong> ({startups.length}): GRU checks each for open roles.</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] well p-3">
+          <span className=""><strong>NZ startups and tech companies</strong> ({startups.length}): GRU checks each for open roles.</span>
           <Button size="sm" variant="primary" disabled={save.isPending} onClick={() => save.mutate(startups)}>Add all {startups.length}</Button>
         </div>
       )}
       <ul className="m-0 grid max-h-[40dvh] list-none grid-cols-2 gap-1 overflow-y-auto p-0">
         {[...startups, ...fresh(q.data?.items).filter((n) => !startups.includes(n))].map((n) => (
-          <li key={n}><label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={picked.has(n)} onChange={() => toggle(n)} />{n}</label></li>
+          <li key={n}><label className="flex items-center gap-2 "><input type="checkbox" checked={picked.has(n)} onChange={() => toggle(n)} />{n}</label></li>
         ))}
       </ul>
       <Button variant="primary" disabled={picked.size === 0 || save.isPending} onClick={() => save.mutate([...picked])}>Add {picked.size} selected</Button>
@@ -215,26 +183,26 @@ function CompanyDialog({ company, onClose, onOpenPerson }: { company: NetCompany
   const li = (kw: string) => `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(`${company.name} ${kw}`)}`;
   return (
     <Modal open onClose={onClose} title={company.name} wide>
-      {company.why && <p className="m-0 text-[13px] text-ink-2">{company.why}</p>}
-      {company.about && <p className="m-0 text-[13px] text-ink-2"><span className="text-muted">What they do (from their website): </span>{company.about}</p>}
-      <p className="m-0 text-[12.5px] text-muted">{feedLabel(company)}{company.open_jobs > 0 ? ` · ${company.open_jobs} fit your search (in Apply today)` : ""}{company.careers_url && <> · <a href={company.careers_url} target="_blank" rel="noopener noreferrer" className="text-accent-text underline">Careers page ↗</a></>}</p>
+      {company.why && <p className="m-0">{company.why}</p>}
+      {company.about && <p className="m-0">{company.about} <span className="text-muted">(from their website)</span></p>}
+      <p className="m-0 text-muted">{feedLabel(company)}{company.open_jobs > 0 ? `, ${company.open_jobs} fit your search` : ""}.{company.careers_url && <> <a href={company.careers_url} target="_blank" rel="noopener noreferrer" className="lnk">Careers page</a></>}</p>
       <CompanyLinks company={company} />
       <div>
-        <h3 className="m-0 mb-1 text-[13px] font-semibold">Find people (opens a search in a new tab)</h3>
+        <h3 className="m-0 mb-2.5 text-[16px] font-semibold">Find people on LinkedIn</h3>
         <div className="flex flex-wrap gap-2">
           {[["Engineers", "engineer"], ["Data / AI", "data scientist OR machine learning"], ["Managers", "engineering manager"], ["Founders", "founder OR CTO"], ["Grads", "graduate"]].map(([name, kw]) => (
-            <a key={name} href={li(kw as string)} target="_blank" rel="noopener noreferrer" className="inline-flex h-8 items-center rounded-[10px] border border-line px-3 text-[12.5px] text-ink no-underline hover:bg-sunken">{name} ↗</a>
+            <a key={name} href={li(kw as string)} target="_blank" rel="noopener noreferrer" className={btnClass("secondary","sm")}>{name}</a>
           ))}
-          <a href={`https://www.google.com/search?q=${q1}+engineering+blog`} target="_blank" rel="noopener noreferrer" className="inline-flex h-8 items-center rounded-[10px] border border-line px-3 text-[12.5px] text-ink no-underline hover:bg-sunken">Their engineering blog ↗</a>
+          <a href={`https://www.google.com/search?q=${q1}+engineering+blog`} target="_blank" rel="noopener noreferrer" className={btnClass("secondary","sm")}>Their engineering blog</a>
         </div>
       </div>
       <div>
-        <h3 className="m-0 mb-1 text-[13px] font-semibold">People here</h3>
-        {(q.data?.items ?? []).length === 0 ? <p className="m-0 text-[12.5px] text-muted">Nobody yet. Add someone you found.</p> : (
-          <ul className="m-0 flex list-none flex-col gap-1 p-0">{q.data?.items.map((p) => <li key={p.id}><button type="button" onClick={() => onOpenPerson(p.id)} className="cursor-pointer text-[13px] text-accent-text underline">{p.name}</button> <span className="text-[12px] text-muted">{p.role ? `${p.role} · ` : ""}{label(STAGES, p.stage)}</span></li>)}</ul>
+        <h3 className="m-0 mb-1 text-[16px] font-semibold">People here</h3>
+        {(q.data?.items ?? []).length === 0 ? <p className="m-0 text-muted">Nobody yet. Add someone you found.</p> : (
+          <ul className="m-0 flex list-none flex-col gap-1 p-0">{q.data?.items.map((p) => <li key={p.id}><button type="button" onClick={() => onOpenPerson(p.id)} className="cursor-pointer lnk">{p.name}</button> <span className="text-muted">{p.role ? `${p.role}, ` : ""}{label(STAGES, p.stage).toLowerCase()}</span></li>)}</ul>
         )}
       </div>
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Their name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
         <Field label="Their role" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })} />
         <Field label="Profile link (optional)" type="url" placeholder="https://" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} />
@@ -242,7 +210,7 @@ function CompanyDialog({ company, onClose, onOpenPerson }: { company: NetCompany
       </div>
       <div className="flex flex-wrap gap-2">
         <Button variant="primary" disabled={!f.name.trim() || add.isPending} onClick={() => add.mutate()}>Add person</Button>
-        <Button variant="quiet" onClick={() => del.mutate()}>Remove company</Button>
+        <Button variant="danger" onClick={() => del.mutate()}>Remove company</Button>
       </div>
     </Modal>
   );
@@ -266,22 +234,20 @@ function People({ onOpen }: { onOpen: (id: number) => void }) {
   });
   const items = (q.data?.items ?? []).filter((p) => !stage || p.stage === stage);
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-end gap-2">
-        <Button variant="primary" size="sm" className="rounded-full" onClick={() => setAdding(true)}><PlusIcon size={14} />Add person</Button>
-        <div className="w-44"><Select label="Stage" value={stage} onChange={(e) => setStage(e.target.value)}><option value="">All stages</option>{STAGES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></div>
+    <>
+      <div className="flex flex-wrap gap-3">
+        <Button variant="primary" onClick={() => setAdding(true)}><PlusIcon size={16} />Add person</Button>
+        <SelectBox raised aria-label="Stage" value={stage} onChange={(e) => setStage(e.target.value)}><option value="">Everyone</option>{STAGES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</SelectBox>
       </div>
-      {q.isPending ? <SkeletonRows rows={3} label="Loading" /> : items.length === 0 ? (
-        <Card><EmptyState title="No one here yet">Find two people at a company who do the work you’re curious about, add them, and let GRU draft a curiosity-first note.</EmptyState></Card>
+      {q.isPending ? <Card className="pt-2"><SkeletonRows rows={3} label="Loading people" /></Card> : q.isError ? <Card><ErrorState onRetry={() => q.refetch()} /></Card> : items.length === 0 ? (
+        <Card><EmptyState title={stage ? "Nobody at this stage" : "No one here yet"}>{stage ? "Choose another stage to see more people." : "Find two people at a company who do the work you’re curious about. GRU writes a short first message for you to send."}</EmptyState></Card>
       ) : (
-        <ul className="m-0 flex list-none flex-col gap-2 p-0">
-          {items.map((p) => (
-            <li key={p.id}><Card className="p-3"><button type="button" onClick={() => onOpen(p.id)} className="flex w-full cursor-pointer items-center justify-between gap-3 text-left">
-              <span className="min-w-0"><span className="block truncate text-[14.5px] font-semibold">{p.name}</span><span className="block truncate text-[12px] text-muted">{[p.role, p.company].filter(Boolean).join(" · ") || "No details"}</span></span>
-              <span className="flex flex-none flex-col items-end gap-0.5"><Pill tone={p.stage === "to_reach" ? "neutral" : "accent"}>{label(STAGES, p.stage)}</Pill>{p.next_followup_at && <span className="text-[11.5px] text-muted">follow up {formatShort(p.next_followup_at)}</span>}</span>
-            </button></Card></li>
+        <Card className="px-5 sm:px-6">
+          {items.map((p, i) => (
+            <Row key={p.id} className={i === 0 ? "border-t-0" : ""} title={p.name} note={[p.role, p.company].filter(Boolean).join(" at ") || "No details yet"}
+              action={<><span className="text-right text-muted">{label(STAGES, p.stage)}{p.next_followup_at && <span className="block">Follow up {formatShort(p.next_followup_at)}</span>}</span><Button size="sm" aria-label={`Open ${p.name}`} onClick={() => onOpen(p.id)}>Open</Button></>} />
           ))}
-        </ul>
+        </Card>
       )}
       {adding && (
         <Modal open onClose={() => setAdding(false)} title="Add person">
@@ -291,7 +257,7 @@ function People({ onOpen }: { onOpen: (id: number) => void }) {
           <Button variant="primary" disabled={!f.name.trim() || add.isPending} onClick={() => add.mutate()}>Add</Button>
         </Modal>
       )}
-    </div>
+    </>
   );
 }
 
@@ -320,7 +286,7 @@ function PersonDialog({ id, onClose }: { id: number; onClose: () => void }) {
     <Modal open onClose={onClose} title={p?.name ?? "Person"} wide>
       {!p ? <SkeletonRows rows={3} label="Loading" /> : (
         <>
-          <p className="m-0 text-[13px] text-muted">{[p.role, p.company].filter(Boolean).join(" · ")}{p.url && <> · <a href={p.url} target="_blank" rel="noopener noreferrer" className="text-accent-text underline">Profile ↗</a></>}</p>
+          <p className="m-0 text-muted">{[p.role, p.company].filter(Boolean).join(" at ")}{p.url && <> <a href={p.url} target="_blank" rel="noopener noreferrer" className="lnk">Open profile</a></>}</p>
           <div className="grid gap-3 sm:grid-cols-3">
             <Select label="Stage" value={p.stage} onChange={(e) => patch.mutate({ stage: e.target.value })}>{STAGES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
             <Select label="Warmth" value={String(p.warmth)} onChange={(e) => patch.mutate({ warmth: Number(e.target.value) })}><option value="1">Cold</option><option value="2">Warm</option><option value="3">Hot</option></Select>
@@ -329,11 +295,11 @@ function PersonDialog({ id, onClose }: { id: number; onClose: () => void }) {
             </Select>
           </div>
 
-          <div className="flex flex-col gap-2 rounded-xl bg-sunken p-3">
-            <h3 className="m-0 text-[13px] font-semibold">Write a message</h3>
+          <div className="flex flex-col gap-4 rounded-[14px] border border-line p-5">
+            <h3 className="m-0 text-[16px] font-semibold">Write a message</h3>
             <div className="flex flex-wrap items-end gap-2">
               <div className="w-48"><Select label="Kind" value={kind} onChange={(e) => { setKind(e.target.value); setDraft(null); }}>{DRAFTS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></div>
-              <label className="flex items-center gap-1.5 pb-2 text-[12.5px]"><input type="checkbox" checked={polish} onChange={(e) => setPolish(e.target.checked)} />Polish with AI</label>
+              <label className="flex items-center min-h-11 gap-2.5"><input type="checkbox" checked={polish} onChange={(e) => setPolish(e.target.checked)} />Polish with AI</label>
               <Button size="sm" variant="primary" disabled={gen.isPending} onClick={() => gen.mutate()}>Draft it</Button>
             </div>
             {draft && (
@@ -341,25 +307,25 @@ function PersonDialog({ id, onClose }: { id: number; onClose: () => void }) {
                 <TextArea label={draft.source === "ai" ? "Draft (polished by AI, edit freely)" : "Draft (edit freely)"} rows={kind === "connect" ? 4 : 8} value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.target.value })} />
                 <div className="flex flex-wrap items-center gap-2">
                   <Button size="sm" onClick={() => copy(draft.text)}>Copy</Button>
-                  {draft.limit && <span className={cx("text-[12px]", draft.text.length > draft.limit ? "text-red-text" : "text-muted")}>{draft.text.length}/{draft.limit}</span>}
-                  {draft.note && <span className="text-[12px] text-muted">{draft.note}</span>}
+                  {draft.limit && <span className={cx(draft.text.length > draft.limit ? "text-red-text" : "text-muted")}>{draft.text.length}/{draft.limit}</span>}
+                  {draft.note && <span className="text-muted">{draft.note}</span>}
                 </div>
               </>
             )}
-            <p className="m-0 text-[12px] text-muted">GRU never sends anything. Paste it into LinkedIn or email yourself, then log it below. Ask about their work, not for a job.</p>
+            <p className="m-0 text-muted">GRU never sends anything. Paste it into LinkedIn or an email yourself.</p>
           </div>
 
           <div className="flex flex-col gap-2">
-            <h3 className="m-0 text-[13px] font-semibold">Log what happened</h3>
-            <TextArea label="Notes from the conversation (what they said, skills they look for, problems they’re solving)" rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
+            <h3 className="m-0 text-[16px] font-semibold">What happened?</h3>
+            <TextArea label="Notes from the conversation" rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
             <div className="flex flex-wrap gap-2">{TOUCHES.map(([k, v]) => <Button key={k} size="sm" disabled={touch.isPending || (k === "note" && !note.trim())} onClick={() => touch.mutate(k)}>{v}</Button>)}</div>
             {p.touches.length > 0 && (
               <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-                {p.touches.map((t) => <li key={t.id} className="text-[12.5px] text-ink-2"><strong>{TOUCHES.find(([k]) => k === t.kind)?.[1] ?? t.kind}</strong> · {formatRelative(t.at)}{t.note ? <span className="block whitespace-pre-wrap text-muted">{t.note}</span> : null}</li>)}
+                {p.touches.map((t) => <li key={t.id} className="text-ink-2"><strong className="font-semibold">{TOUCHES.find(([k]) => k === t.kind)?.[1] ?? t.kind}</strong>, {formatRelative(t.at).toLowerCase()}{t.note ? <span className="block whitespace-pre-wrap text-muted">{t.note}</span> : null}</li>)}
               </ul>
             )}
           </div>
-          <div><Button variant="quiet" onClick={() => del.mutate()}>Remove this person</Button></div>
+          <div><Button variant="danger" onClick={() => del.mutate()}>Remove this person</Button></div>
         </>
       )}
     </Modal>
@@ -369,16 +335,9 @@ function PersonDialog({ id, onClose }: { id: number; onClose: () => void }) {
 export type { NetPerson };
 
 function FeedSummary({ items }: { items: NetCompany[] }) {
-  const withFeed = items.filter((c) => c.feed.status === "found" || c.feed.status === "big").length;
-  const pending = items.filter((c) => c.feed.status === "unknown" || c.feed.status === "discover").length;
-  const elsewhere = items.filter((c) => c.feed.status === "elsewhere").length;
+  const read = items.filter((c) => c.feed.status === "found" || c.feed.status === "big").length;
   const roles = items.reduce((n, c) => n + c.open_jobs, 0);
-  return (
-    <p className="m-0 text-[12.5px] text-muted">
-      {withFeed} of {items.length} companies have a public job feed that GRU checks every few hours{pending ? ` (${pending} still to look up)` : ""}.{elsewhere ? ` ${elsewhere} hire through systems GRU can’t read (their careers page is linked).` : ""}
-      {" "}{roles} open role{roles === 1 ? "" : "s"} fit your search; they’re in Apply today. Companies you apply to or see in job alerts are added automatically.
-    </p>
-  );
+  return <p className="m-0 py-4 text-muted">GRU checks {read} of your {items.length} companies for new jobs every few hours. {roles} open job{roles === 1 ? " fits" : "s fit"} your search.</p>;
 }
 
 /** Careers link (names the job feed when it is on Greenhouse, Lever or Ashby) and website (for "what they do"). */
@@ -394,8 +353,8 @@ function CompanyLinks({ company }: { company: NetCompany }) {
   });
   return (
     <details>
-      <summary className="cursor-pointer text-[12.5px] text-accent-text">Careers link and website</summary>
-      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+      <summary className="lnk cursor-pointer">Careers link and website</summary>
+      <div className="mt-2 grid gap-4 sm:grid-cols-2">
         <Field label="Careers page link (Greenhouse, Lever or Ashby)" type="url" placeholder="https://jobs.lever.co/…" value={careers} onChange={(e) => setCareers(e.target.value)} />
         <Field label="Website" type="url" placeholder="https://" value={site} onChange={(e) => setSite(e.target.value)} />
       </div>

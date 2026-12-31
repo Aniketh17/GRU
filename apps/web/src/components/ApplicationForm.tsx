@@ -7,7 +7,7 @@ import { useToast } from "./Toast.tsx";
 import { Button, Field, Select, TextArea } from "./ui.tsx";
 
 const SOURCES: { value: Source; label: string }[] = [
-  { value: "manual", label: "Direct / company site" },
+  { value: "manual", label: "Company website" },
   { value: "seek", label: "SEEK" },
   { value: "linkedin", label: "LinkedIn" },
   { value: "referral", label: "Referral" },
@@ -59,8 +59,8 @@ export function ApplicationForm({ open, onClose, existing, onSaved }: { open: bo
 
   return (
     <Modal open={open} onClose={onClose} title={existing ? "Edit application" : "Add an application"} wide>
-      <form onSubmit={submit} className="flex flex-col gap-3.5" noValidate>
-        <div className="grid gap-3.5 sm:grid-cols-2">
+      <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+        <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Company" name="company" required maxLength={120} defaultValue={existing?.company ?? ""} autoComplete="off" autoFocus />
           <Field label="Role" name="role" maxLength={160} defaultValue={existing?.role ?? ""} autoComplete="off" />
           <Select label="Source" name="source" defaultValue={existing?.source ?? "manual"}>
@@ -72,11 +72,11 @@ export function ApplicationForm({ open, onClose, existing, onSaved }: { open: bo
               {STATUS_ORDER.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
             </Select>
           )}
-          <Field label="Next action" name="next" maxLength={200} placeholder="e.g. Follow up on 20 Nov" defaultValue={existing?.next_action ?? ""} />
+          <Field label="Next action" name="next" maxLength={200} placeholder="Follow up on 20 Nov" defaultValue={existing?.next_action ?? ""} />
         </div>
         <TextArea label="Private notes · encrypted" name="notes" rows={3} maxLength={5000} defaultValue={existing?.notes ?? ""} />
-        {error && <p role="alert" className="m-0 text-[13px] font-medium text-red-text">{error}</p>}
-        <div className="flex justify-end gap-2 pt-1">
+        {error && <p role="alert" className="m-0 font-medium text-red-text">{error}</p>}
+        <div className="flex justify-end gap-3">
           <Button onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="primary" disabled={save.isPending}>{save.isPending ? "Saving…" : existing ? "Save changes" : "Add application"}</Button>
         </div>

@@ -1,5 +1,6 @@
 import { deriveProof, type KdfParams } from "./derive.ts";
-import "@fontsource-variable/inter";
+import "@fontsource-variable/hanken-grotesk";
+import "@fontsource-variable/newsreader/opsz.css";
 import "./styles.css";
 
 const form = document.getElementById("login-form") as HTMLFormElement;

@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 import { api } from "../lib/api.ts";
-import { Card, SectionTitle } from "./ui.tsx";
+import { Card } from "./ui.tsx";
 
 const KEY = "gru.onboarding.dismissed";
 const read = (): boolean => { try { return localStorage.getItem(KEY) === "1"; } catch { return false; } };
@@ -29,16 +29,12 @@ export function OnboardingCard() {
   if (left.length === 0) return null;
   const dismiss = () => { try { localStorage.setItem(KEY, "1"); } catch { /* ignore */ } setHidden(true); };
   return (
-    <Card>
-      <SectionTitle aside={<button type="button" onClick={dismiss} className="cursor-pointer text-[12.5px] text-muted underline">Dismiss</button>}>Getting started · {steps.length - left.length} of {steps.length}</SectionTitle>
-      <ul className="m-0 flex list-none flex-col gap-2 px-5 pb-4">
-        {steps.map((s) => (
-          <li key={s.text} className="flex items-start gap-2.5 text-[13.5px] leading-snug">
-            <span aria-hidden="true" className={`w-4 flex-none text-center ${s.done ? "text-green" : "text-muted"}`}>{s.done ? "✓" : "○"}</span>
-            {s.done ? <span className="text-muted line-through">{s.text}</span> : <Link to={s.to}>{s.text}</Link>}
-          </li>
-        ))}
+    <Card className="p-5 sm:p-6">
+      <div className="mb-3 flex items-baseline justify-between gap-4"><h2 className="h-sec m-0">Getting started</h2><button type="button" onClick={dismiss} className="lnk cursor-pointer">Hide</button></div>
+      <ul className="m-0 list-none p-0">
+        {left.map((x) => <li key={x.text} className="border-t border-line py-3"><Link to={x.to} className="font-semibold text-ink no-underline hover:underline">{x.text}</Link></li>)}
       </ul>
+      <p className="m-0 border-t border-line pt-3 text-muted">{steps.length - left.length} of {steps.length} done</p>
     </Card>
   );
 }

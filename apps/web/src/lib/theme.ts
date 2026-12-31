@@ -27,7 +27,7 @@ export function writePref(pref: ThemePref): void {
   }
 }
 
-const THEME_COLOR: Record<Theme, string> = { light: "#f5f5f2", dark: "#0f1113" };
+const THEME_COLOR: Record<Theme, string> = { light: "#e7ddcc", dark: "#121915" };
 
 export function applyTheme(theme: Theme, animate: boolean): void {
   const root = document.documentElement;

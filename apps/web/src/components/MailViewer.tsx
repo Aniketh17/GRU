@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api.ts";
 import { formatDateTime } from "../lib/format.ts";
 import { Modal } from "./Dialog.tsx";
-import { Button, ErrorState, Pill, SkeletonRows } from "./ui.tsx";
+import { btnClass, ErrorState, SkeletonRows } from "./ui.tsx";
 
 const CLASS_LABEL: Record<string, string> = {
   application_received: "Application received", application_update: "Application update", assessment: "Assessment",
@@ -18,7 +18,7 @@ function Linkified({ text }: { text: string }) {
     <>
       {parts.map((p, i) =>
         /^https:\/\//.test(p) ? (
-          <a key={i} href={p} target="_blank" rel="noopener noreferrer" className="break-all text-accent-text underline">{p.length > 70 ? `${p.slice(0, 67)}…` : p}</a>
+          <a key={i} href={p} target="_blank" rel="noopener noreferrer" className="break-all lnk">{p.length > 70 ? `${p.slice(0, 67)}…` : p}</a>
         ) : (
           <span key={i}>{p}</span>
         ),
@@ -33,23 +33,20 @@ export function MailViewer({ accountId, gmailId, onClose }: { accountId: number;
   return (
     <Modal open onClose={onClose} title="Email" wide>
       {q.isPending ? <SkeletonRows rows={4} label="Opening email" /> : q.isError || !m ? <ErrorState onRetry={() => q.refetch()} message="Couldn’t open that email. Gmail may be unreachable, or it was deleted." /> : (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-6">
           <div className="flex flex-col gap-1">
-            <h3 className="m-0 text-[16px] leading-snug font-semibold">{m.subject || "(no subject)"}</h3>
-            <p className="m-0 text-[12.5px] text-muted">{m.from} · {m.date ? formatDateTime(m.date) : ""}</p>
-            {m.class && <div><Pill tone="neutral">{CLASS_LABEL[m.class] ?? m.class}</Pill></div>}
+            <h3 className="h-sec m-0">{m.subject || "No subject"}</h3>
+            <p className="m-0 text-muted">From {m.from}{m.date ? `, ${formatDateTime(m.date)}` : ""}{m.class ? `. Filed as ${(CLASS_LABEL[m.class] ?? m.class).toLowerCase()}` : ""}</p>
           </div>
           {m.meeting_link && (
-            <a href={m.meeting_link.url} target="_blank" rel="noopener noreferrer" className="inline-flex h-10 w-fit items-center rounded-[10px] bg-accent px-4 text-[13.5px] font-semibold text-accent-ink no-underline">Join {m.meeting_link.kind} ↗</a>
+            <a href={m.meeting_link.url} target="_blank" rel="noopener noreferrer" className={btnClass("primary","md")}>Join {m.meeting_link.kind}</a>
           )}
           {m.text !== null ? (
-            <div className="max-h-[48dvh] overflow-y-auto rounded-[10px] border border-line bg-sunken p-3 text-[13.5px] leading-relaxed whitespace-pre-wrap text-ink-2"><Linkified text={m.text} /></div>
+            <div tabIndex={0} role="region" aria-label="Email text" className="paper max-h-[46dvh] overflow-y-auto rounded-[4px] px-5 py-5 font-serif text-[17px] leading-[1.55] break-words whitespace-pre-wrap sm:px-7"><Linkified text={m.text} /></div>
           ) : (
-            <p className="m-0 rounded-[10px] bg-amber-soft px-3 py-2 text-[13px] text-amber-text">GRU can only show the headers here. Reconnect this Gmail account in Settings to read job emails inside GRU.</p>
+            <p className="well m-0 rounded-[14px] px-5 py-3.5 text-amber-text">GRU can’t show the text of this one. Reconnect Gmail in Settings, or open it in Gmail.</p>
           )}
-          <div className="flex justify-end">
-            <a href={m.gmail_url} target="_blank" rel="noopener noreferrer"><Button size="sm">Open in Gmail ↗</Button></a>
-          </div>
+          <div><a href={m.gmail_url} target="_blank" rel="noopener noreferrer" className={btnClass()}>Open in Gmail</a></div>
         </div>
       )}
     </Modal>

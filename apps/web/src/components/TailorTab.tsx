@@ -1,9 +1,10 @@
-// Tailor CV tab (Revamp 3B): which keywords are missing or buried, what to lead with, rewritten top bullets, and how the resume should look.
+// Tailor resume tab (Revamp 3B): which keywords are missing or buried, what to lead with, rewritten top bullets, and how the resume should look.
 // The analysis runs on this device. Only the rewriting uses the AI, and every rewrite is checked against the resume on the server.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { Link } from "react-router";
 import { ApiError, api, type Kit } from "../lib/api.ts";
+import { skillName } from "../lib/format.ts";
 import { analyse, exportKit } from "../lib/tailor.ts";
 import { applyEdits, estimatePages, isTechnicalRole } from "../lib/latex.ts";
 import { useToast } from "./Toast.tsx";
@@ -23,7 +24,7 @@ export function TailorTab({ id, onNeedPosting }: { id: number; onNeedPosting: ()
 
   if (q.isPending) return <SkeletonRows rows={3} label="Loading" />;
   if (q.isError || !d) return <ErrorState onRetry={() => q.refetch()} />;
-  if (!d.resume) return <Banner tone="amber" title="Add your resume first" action={<Link to="/settings" className="font-medium underline">Open Settings</Link>}>Tailoring compares the job with your resume.</Banner>;
+  if (!d.resume) return <Banner tone="amber" title="Add your resume first" action={<Link to="/settings" className="lnk">Open Settings</Link>}>Tailoring compares the job with your resume.</Banner>;
   if (!d.description || !a) return (
     <Banner tone="amber" title="Paste the job posting first" action={<Button size="sm" onClick={onNeedPosting}>Paste it</Button>}>
       GRU can only compare your resume with the real posting text. Job boards can’t be read automatically.
@@ -34,53 +35,50 @@ export function TailorTab({ id, onNeedPosting }: { id: number; onNeedPosting: ()
   const copy = (text: string, what: string) => { void navigator.clipboard?.writeText(text).then(() => toast({ text: `${what} copied` })).catch(() => toast({ text: "Couldn’t copy" })); };
 
   return (
-    <div className="flex flex-col gap-3">
-      <Card className="flex flex-col gap-2 p-4">
+    <div className="flex flex-col gap-6">
+      <Card className="flex flex-col gap-4 p-5 sm:p-6">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="m-0 text-[14px] font-semibold">Keyword coverage</h2>
-          <span className="text-[22px] leading-none font-semibold tabular-nums">{a.coverage}<span className="text-[12px] text-muted">%</span></span>
+          <h2 className="h-sec m-0">Keyword coverage</h2>
+          <span className="num text-[30px] leading-none">{a.coverage}%</span>
         </div>
-        <span className="h-1.5 overflow-hidden rounded-sm bg-track"><span className="block h-1.5 bg-accent" style={{ width: `${a.coverage}%` }} /></span>
-        <p className="m-0 text-[12.5px] text-muted">How much of what this posting stresses already appears in your resume (an applicant-tracking check you can read).</p>
+        <span className="bar"><span className="bar-fill" style={{ width: `${a.coverage}%` }} /></span>
+        <p className="m-0 text-muted">How much of what this ad asks for is already in your resume.</p>
       </Card>
 
-      <Card className="flex flex-col gap-2 p-4">
-        <h2 className="m-0 text-[14px] font-semibold">Keywords missing or buried ({a.keywords.length})</h2>
-        {a.keywords.length === 0 ? <p className="m-0 text-[13px] text-ink-2">Your resume already covers what this posting stresses.</p> : (
-          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+      <Card className="flex flex-col gap-4 p-5 sm:p-6">
+        <h2 className="h-sec m-0">Keywords missing or buried ({a.keywords.length})</h2>
+        {a.keywords.length === 0 ? <p className="m-0 text-ink-2">Your resume already covers what this posting stresses.</p> : (
+          <ul className="m-0 list-none p-0">
             {a.keywords.map((k) => (
-              <li key={k.keyword} className="flex items-start gap-2 text-[13px]">
-                <Pill tone={k.state === "missing" ? "red" : "amber"}>{k.state}</Pill>
-                <span><strong>{k.keyword}</strong><span className="block text-[12px] text-muted">{k.tip}</span></span>
-              </li>
+              <li key={k.keyword} className="border-t border-line py-3"><span className="flex items-baseline justify-between gap-4"><strong className="text-[16px] font-semibold">{skillName(k.keyword)}</strong><Pill tone={k.state === "missing" ? "red" : "amber"}>{k.state === "missing" ? "Missing" : "Buried"}</Pill></span><span className="block text-muted">{k.tip}</span></li>
             ))}
           </ul>
         )}
       </Card>
 
-      <Card className="flex flex-col gap-2 p-4">
-        <h2 className="m-0 text-[14px] font-semibold">Lead with these 2 achievements</h2>
+      {a.achievements.length > 0 && <Card className="flex flex-col gap-4 p-5 sm:p-6">
+        <h2 className="h-sec m-0">Lead with these</h2>
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
-          {a.achievements.map((x) => <li key={x.text} className="text-[13px]"><span className="block text-ink">{x.text}</span><span className="block text-[12px] text-muted">{x.why}</span></li>)}
+          {a.achievements.map((x) => <li key={x.text} ><span className="block text-ink">{x.text}</span><span className="block text-muted">{x.why}</span></li>)}
         </ul>
-      </Card>
+      </Card>}
 
-      <Card className="flex flex-col gap-3 p-4">
+      <Card className="flex flex-col gap-4 p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="m-0 text-[14px] font-semibold">Your top 3 bullets, rewritten for this job</h2>
-          <Button size="sm" variant="primary" disabled={gen.isPending || a.targets.length === 0} onClick={() => gen.mutate()}>{kit ? "Rewrite again" : "Write tailored bullets"}</Button>
+          <h2 className="h-sec m-0">Your top 3 bullets, rewritten for this job</h2>
+          <Button variant="primary" disabled={gen.isPending || a.targets.length === 0} onClick={() => gen.mutate()}>{kit ? "Rewrite again" : "Write tailored bullets"}</Button>
         </div>
-        {d.stale && <p className="m-0 text-[12.5px] text-amber-text">The posting changed since these were written. Rewrite again for an up-to-date version.</p>}
-        {!kit ? <p className="m-0 text-[12.5px] text-muted">The AI only rewrites lines you already wrote, using the posting’s wording. It may not add numbers, tools or employers: anything not in your resume is flagged and held back.</p> : (
+        {d.stale && <p className="m-0 text-amber-text">The posting changed since these were written. Rewrite again for an up-to-date version.</p>}
+        {!kit ? <p className="m-0 text-muted">The AI only rewrites lines you already wrote, using the posting’s wording. It may not add numbers, tools or employers: anything not in your resume is flagged and held back.</p> : (
           <ul className="m-0 flex list-none flex-col gap-3 p-0">
             {kit.rewrites.map((r) => (
-              <li key={r.index} className="rounded-lg bg-sunken p-3 text-[13px]">
-                <p className="m-0 text-[12px] text-muted line-through">{r.original}</p>
-                <p className="m-0 mt-1 text-ink">{r.text}</p>
-                {r.text.includes("[?]") && <p className="m-0 mt-1 text-[12px] text-amber-text">Fill in the [?] with your real number, or remove it.</p>}
-                {(r.style?.length ?? 0) > 0 && <p className="m-0 mt-1 text-[12px] text-amber-text">Sounds generic: “{r.style?.join(", ")}”. Reword it plainly.</p>}
-                {r.grounded ? <Button size="sm" variant="quiet" className="mt-1" onClick={() => copy(r.text, "Bullet")}>Copy</Button> : (
-                  <p className="m-0 mt-1 text-[12px] text-amber-text">Held back: “{r.flagged.join(", ")}” isn’t in your resume. Keep it only if it’s true, and edit it yourself.</p>
+              <li key={r.index} className="well rounded-[14px] p-5">
+                <p className="m-0 text-muted line-through">{r.original}</p>
+                <p className="m-0 mt-2 text-[16px]">{r.text}</p>
+                {r.text.includes("[?]") && <p className="m-0 mt-2 text-amber-text">Fill in the [?] with your real number, or remove it.</p>}
+                {(r.style?.length ?? 0) > 0 && <p className="m-0 mt-2 text-amber-text">Sounds generic: “{r.style?.join(", ")}”. Reword it plainly.</p>}
+                {r.grounded ? <Button size="sm" variant="quiet" className="mt-3" onClick={() => copy(r.text, "Bullet")}>Copy</Button> : (
+                  <p className="m-0 mt-2 text-amber-text">Held back: “{r.flagged.join(", ")}” isn’t in your resume. Keep it only if it’s true, and edit it yourself.</p>
                 )}
               </li>
             ))}
@@ -90,10 +88,10 @@ export function TailorTab({ id, onNeedPosting }: { id: number; onNeedPosting: ()
 
       {kit && safe.length > 0 && <LatexCard title={d.title} latex={d.latex} edits={safe.map((r) => ({ original: r.original, text: r.text }))} />}
 
-      <Card className="flex flex-col gap-2 p-4">
-        <h2 className="m-0 text-[14px] font-semibold">How your resume should look for this job</h2>
-        <ul className="m-0 pl-5 text-[13px] text-ink-2">
-          <li>Section order: <strong>{a.layout.sectionOrder.join(" → ")}</strong></li>
+      <Card className="flex flex-col gap-4 p-5 sm:p-6">
+        <h2 className="h-sec m-0">How your resume should look for this job</h2>
+        <ul className="m-0 flex list-disc flex-col gap-1.5 pl-5">
+          <li>Section order: <strong>{a.layout.sectionOrder.join(", then ")}</strong></li>
           <li>Length: <strong>{a.layout.length}</strong></li>
           {(kit?.summary ?? a.layout.summary) && <li>Summary line: “{kit?.summary && kit.summary_flagged.length === 0 ? kit.summary : a.layout.summary}”</li>}
           {a.layout.skillsOrder.length > 0 && <li>Skills, in this order: {a.layout.skillsOrder.join(", ")}</li>}
@@ -120,20 +118,20 @@ function LatexCard({ title, latex, edits }: { title: string; latex: string | nul
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   };
   return (
-    <Card className="flex flex-col gap-2 p-4">
-      <h2 className="m-0 text-[14px] font-semibold">Edit list and tailored LaTeX</h2>
-      <ol className="m-0 flex flex-col gap-2 pl-5 text-[12.5px]">
+    <Card className="flex flex-col gap-4 p-5 sm:p-6">
+      <h2 className="h-sec m-0">Edit list and tailored LaTeX</h2>
+      <ol className="m-0 flex list-decimal flex-col gap-3 pl-5">
         {edits.map((e) => <li key={e.original}><span className="text-muted line-through">{e.original}</span><br /><span className="text-ink">{e.text}</span></li>)}
       </ol>
       {!latex ? (
-        <p className="m-0 text-[12.5px] text-muted">Add your resume’s LaTeX source in Settings (Resume profiles, then LaTeX) and GRU will give you a tailored .tex to open in Overleaf.</p>
+        <p className="m-0 text-muted">Add your resume’s LaTeX source in Settings (Your resume, then LaTeX) and GRU will give you a tailored .tex to open in Overleaf.</p>
       ) : (
         <>
-          <p className="m-0 text-[12.5px] text-ink-2">
+          <p className="m-0 text-ink-2">
             {result?.applied.length} of {edits.length} edits applied to your LaTeX{result && result.notFound.length ? `; ${result.notFound.length} bullet${result.notFound.length === 1 ? "" : "s"} not found in it (copy those by hand)` : ""}.
             {" "}About {pages} page{pages === 1 ? "" : "s"}; aim for at most {limit} for this role{pages && pages > limit ? ": trim the least relevant bullets" : ""}. Overleaf shows the exact count.
           </p>
-          <div><Button size="sm" variant="primary" onClick={download}>Download tailored .tex</Button></div>
+          <div><Button variant="primary" onClick={download}>Download tailored .tex</Button></div>
         </>
       )}
     </Card>

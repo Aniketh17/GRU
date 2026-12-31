@@ -7,7 +7,7 @@ import { api } from "../lib/api.ts";
 import { analyse } from "../lib/tailor.ts";
 import { lookupProof, proofIdea, type ProofInfo } from "../lib/proof.ts";
 import { useToast } from "./Toast.tsx";
-import { Banner, Button, Card, SkeletonRows, TextArea } from "./ui.tsx";
+import { Banner, Button, Card, Field, SkeletonRows, TextArea } from "./ui.tsx";
 
 const FIELDS: [string, string][] = [
   ["full_name", "Full name"], ["email", "Email"], ["phone", "Phone"], ["city", "City"], ["linkedin", "LinkedIn"], ["portfolio", "Portfolio / GitHub"],
@@ -32,49 +32,49 @@ export function ApplyPack({ id }: { id: number }) {
   const filled = FIELDS.filter(([k]) => (std.data?.[k] ?? "").trim());
 
   return (
-    <div className="flex flex-col gap-3">
-      <Card className="flex flex-col gap-2 p-4">
+    <div className="flex flex-col gap-6">
+      <Card className="flex flex-col gap-4 p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="m-0 text-[14px] font-semibold">Form answers</h2>
-          <Link to="/settings#s-answers" className="text-[12.5px] text-accent-text">Edit in Settings</Link>
+          <h2 className="h-sec m-0">Form answers</h2>
+          <Link to="/settings#s-answers" className="lnk">Edit in Settings</Link>
         </div>
-        {filled.length === 0 ? <p className="m-0 text-[13px] text-muted">Fill in your standard answers once in Settings and they appear here, ready to copy into every form.</p> : (
-          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+        {filled.length === 0 ? <p className="m-0 text-muted">Fill in your standard answers once in Settings and they appear here, ready to copy into every form.</p> : (
+          <dl className="m-0">
             {filled.map(([k, label]) => (
-              <li key={k} className="flex items-center justify-between gap-2 text-[13px]">
-                <span className="min-w-0"><span className="text-muted">{label}: </span><span className="break-words">{std.data?.[k]}</span></span>
-                <button type="button" className="flex-none cursor-pointer text-[12px] text-accent-text underline" onClick={() => copy(std.data?.[k] ?? "", label)}>Copy</button>
-              </li>
+              <div key={k} className="flex items-center justify-between gap-4 border-t border-line py-3">
+                <div className="min-w-0"><dt className="text-muted">{label}</dt><dd className="m-0 font-semibold break-words">{std.data?.[k]}</dd></div>
+                <Button size="sm" aria-label={`Copy ${label.toLowerCase()}`} onClick={() => copy(std.data?.[k] ?? "", label)}>Copy</Button>
+              </div>
             ))}
-          </ul>
+          </dl>
         )}
       </Card>
 
-      <Card className="flex flex-col gap-2 p-4">
+      <Card className="flex flex-col gap-4 p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="m-0 text-[14px] font-semibold">“Why this role?” and “Why us?”</h2>
+          <h2 className="h-sec m-0">“Why this role?” and “Why us?”</h2>
           <Button size="sm" variant={answers ? "secondary" : "primary"} disabled={gen.isPending || !a} onClick={() => gen.mutate()}>{gen.isPending ? "Writing…" : answers ? "Write again" : "Write answers"}</Button>
         </div>
-        {!a ? <p className="m-0 text-[13px] text-muted">Needs your resume and the posting text.</p> : !answers ? (
-          <p className="m-0 text-[12.5px] text-muted">Built only from your own resume lines and what the company says about itself. Nothing is added that isn’t true.</p>
+        {!a ? <p className="m-0 text-muted">Needs your resume and the posting text.</p> : !answers ? (
+          <p className="m-0 text-muted">Built only from your own resume lines and what the company says about itself. Nothing is added that isn’t true.</p>
         ) : (
           <>
             <AnswerBox label="Why this role" text={answers.why_role} onCopy={copy} />
             <AnswerBox label="Why this company" text={answers.why_company} onCopy={copy} />
-            {answers.source === "template" && <p className="m-0 text-[12px] text-muted">Standard wording (the AI allowance was used up or its version added something untrue). Make it yours, especially any [brackets].</p>}
+            {answers.source === "template" && <p className="m-0 text-muted">Standard wording (the AI allowance was used up or its version added something untrue). Make it yours, especially any [brackets].</p>}
           </>
         )}
       </Card>
 
       {t.data && <ProofCard id={id} title={t.data.title} company={t.data.company} onCopy={copy} />}
 
-      <Card className="flex flex-col gap-2 p-4">
-        <h2 className="m-0 text-[14px] font-semibold">Referral</h2>
+      <Card className="flex flex-col gap-4 p-5 sm:p-6">
+        <h2 className="h-sec m-0">Referral</h2>
         {(ins.data?.network.length ?? 0) === 0 ? (
-          <p className="m-0 text-[13px] text-muted">You don’t know anyone here yet. A referral gets your resume read by a person first. <Link to="/network">Find someone in Network</Link>, then come back after you apply.</p>
+          <p className="m-0 text-muted">You don’t know anyone here yet. A referral gets your resume read by a person first. <Link to="/network" className="lnk">Find someone in Network</Link>, then come back after you apply.</p>
         ) : ins.data?.network.map((p) => <ReferralDrafts key={p.id} personId={p.id} name={p.name} jobId={id} onCopy={copy} />)}
       </Card>
-      {!t.data?.resume && <Banner tone="amber" title="Add your resume first" action={<Link to="/settings" className="font-medium underline">Open Settings</Link>}>The answers are built from it.</Banner>}
+      {!t.data?.resume && <Banner tone="amber" title="Add your resume first" action={<Link to="/settings" className="lnk">Open Settings</Link>}>The answers are built from it.</Banner>}
     </div>
   );
 }
@@ -93,9 +93,9 @@ function ReferralDrafts({ personId, name, jobId, onCopy }: { personId: number; n
   const [text, setText] = useState<{ kind: string; text: string; limit: number | null } | null>(null);
   const get = useMutation({ mutationFn: (kind: string) => api.netDraft(personId, { kind, job_id: jobId }).then((d) => ({ kind, text: d.text, limit: d.limit })), onSuccess: setText });
   return (
-    <div className="flex flex-col gap-1.5 rounded-lg bg-sunken p-3">
+    <div className="well flex flex-col gap-3 rounded-[14px] p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <strong className="text-[13px]">{name}</strong>
+        <strong >{name}</strong>
         <span className="flex flex-wrap gap-2">
           <Button size="sm" onClick={() => get.mutate("referral")}>Connection note</Button>
           <Button size="sm" onClick={() => get.mutate("referral_followup")}>Ask for a referral</Button>
@@ -104,14 +104,14 @@ function ReferralDrafts({ personId, name, jobId, onCopy }: { personId: number; n
       {text && (
         <>
           <TextArea label={text.kind === "referral" ? "Send the day you apply" : "Send after they accept"} rows={text.kind === "referral" ? 3 : 6} value={text.text} onChange={(e) => setText({ ...text, text: e.target.value })} />
-          <div className="flex items-center gap-2"><Button size="sm" onClick={() => onCopy(text.text, "Note")}>Copy</Button>{text.limit && <span className="text-[12px] text-muted">{text.text.length}/{text.limit}</span>}</div>
+          <div className="flex items-center gap-2"><Button size="sm" onClick={() => onCopy(text.text, "Note")}>Copy</Button>{text.limit && <span className="text-muted">{text.text.length}/{text.limit}</span>}</div>
         </>
       )}
     </div>
   );
 }
 
-/** Proof of work: a small piece of real work for this company says more than a CV line. Paste its link into the application. */
+/** Proof of work: a small piece of real work for this company says more than a resume line. Paste its link into the application. */
 function ProofCard({ id, title, company, onCopy }: { id: number; title: string; company: string | null; onCopy: (t: string, w: string) => void }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -123,42 +123,40 @@ function ProofCard({ id, title, company, onCopy }: { id: number; title: string; 
   const save = useMutation({ mutationFn: (url: string) => api.setProof(id, url), onSuccess: () => { qc.invalidateQueries({ queryKey: ["job", id] }); toast({ text: "Saved" }); }, onError: () => toast({ text: "That needs to be a full https:// link" }) });
   const current = link ?? job.data?.proof_url ?? "";
   return (
-    <Card className="flex flex-col gap-2 p-4">
-      <h2 className="m-0 text-[14px] font-semibold">Proof of work</h2>
-      <p className="m-0 text-[12.5px] text-muted">Stand out by showing one small piece of real work for {company ?? "them"}, and paste its link into the application.</p>
-      <p className="m-0 rounded-lg bg-sunken p-3 text-[13px] text-ink-2"><strong>Idea:</strong> {proofIdea(title, company)}</p>
+    <Card className="flex flex-col gap-4 p-5 sm:p-6">
+      <h2 className="h-sec m-0">Proof of work</h2>
+      <p className="m-0 text-muted">Stand out by showing one small piece of real work for {company ?? "them"}, and paste its link into the application.</p>
+      <p className="well m-0 rounded-[14px] p-5"><strong className="font-semibold">Idea:</strong> {proofIdea(title, company)}</p>
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" disabled={look.isPending} onClick={() => look.mutate(undefined)}>{look.isPending ? "Looking…" : "Find beginner issues in their GitHub"}</Button>
       </div>
       {info && (
         info.org ? (
-          <div className="flex flex-col gap-1.5 text-[13px]">
-            <span className="text-muted">GitHub: <a href={`https://github.com/${info.org}`} target="_blank" rel="noopener noreferrer" className="text-accent-text underline">{info.org} ↗</a></span>
+          <div className="flex flex-col gap-1.5">
+            <span className="text-muted">GitHub: <a href={`https://github.com/${info.org}`} target="_blank" rel="noopener noreferrer" className="lnk">{info.org}</a></span>
             {info.issues.length ? (
               <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-                {info.issues.map((i) => <li key={i.url}><a href={i.url} target="_blank" rel="noopener noreferrer" className="text-accent-text underline">{i.title}</a> <span className="text-[12px] text-muted">({i.repo}{i.comments ? `, ${i.comments} comments` : ""})</span></li>)}
+                {info.issues.map((i) => <li key={i.url}><a href={i.url} target="_blank" rel="noopener noreferrer" className="lnk">{i.title}</a> <span className="text-muted">({i.repo}{i.comments ? `, ${i.comments} comments` : ""})</span></li>)}
               </ul>
             ) : <span className="text-muted">No open “good first issue” or “help wanted” issues right now.{info.repos.length ? " Their active projects:" : ""}</span>}
             {!info.issues.length && info.repos.length > 0 && (
-              <ul className="m-0 pl-5 text-[12.5px] text-ink-2">{info.repos.map((r) => <li key={r.url}><a href={r.url} target="_blank" rel="noopener noreferrer" className="text-accent-text underline">{r.name}</a>{r.description ? `: ${r.description}` : ""}</li>)}</ul>
+              <ul className="m-0 pl-5 text-ink-2">{info.repos.map((r) => <li key={r.url}><a href={r.url} target="_blank" rel="noopener noreferrer" className="lnk">{r.name}</a>{r.description ? `: ${r.description}` : ""}</li>)}</ul>
             )}
           </div>
         ) : (
-          <div className="flex flex-col gap-1.5 text-[13px]">
+          <div className="flex flex-col gap-1.5">
             <span className="text-muted">No public GitHub organisation found for {company ?? "this company"}. If you know its GitHub name, enter it:</span>
             <span className="flex flex-wrap gap-2">
-              <input aria-label="GitHub organisation" placeholder="github name" value={org} onChange={(e) => setOrg(e.target.value)} className="h-9 rounded-[10px] border border-line bg-surface px-2 text-[13px]" />
+              <input aria-label="GitHub organisation" placeholder="github name" value={org} onChange={(e) => setOrg(e.target.value)} className="well h-[46px] rounded-[14px] border-0 px-4 text-ink" />
               <Button size="sm" disabled={!org.trim() || look.isPending} onClick={() => look.mutate(org.trim())}>Look up</Button>
             </span>
           </div>
         )
       )}
       <div className="flex flex-wrap items-end gap-2">
-        <label className="flex min-w-0 flex-1 flex-col gap-1 text-[12.5px] font-medium">Link to your work (pull request, doc, demo)
-          <input type="url" placeholder="https://" value={current} onChange={(e) => setLink(e.target.value)} className="h-9 rounded-[10px] border border-line bg-surface px-2 text-[13px] font-normal" />
-        </label>
-        <Button size="sm" disabled={save.isPending || current === (job.data?.proof_url ?? "")} onClick={() => save.mutate(current.trim())}>Save</Button>
-        {job.data?.proof_url && <Button size="sm" onClick={() => onCopy(job.data?.proof_url ?? "", "Link")}>Copy</Button>}
+        <div className="min-w-[220px] flex-1"><Field label="Link to your work" type="url" placeholder="https://" value={current} onChange={(e) => setLink(e.target.value)} /></div>
+        <Button disabled={save.isPending || current === (job.data?.proof_url ?? "")} onClick={() => save.mutate(current.trim())}>Save</Button>
+        {job.data?.proof_url && <Button onClick={() => onCopy(job.data?.proof_url ?? "", "Link")}>Copy</Button>}
       </div>
     </Card>
   );

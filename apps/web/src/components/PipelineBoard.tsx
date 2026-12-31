@@ -4,9 +4,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 import { api, type Application, type Status } from "../lib/api.ts";
-import { STATUS_LABEL, daysSince } from "../lib/format.ts";
+import { STATUS_LABEL, daysSince, formatRelative } from "../lib/format.ts";
 import { useToast } from "./Toast.tsx";
-import { Card, EmptyState, ErrorState, STATUS_THEME, SkeletonRows, cx } from "./ui.tsx";
+import { Card, EmptyState, ErrorState, SelectBox, SkeletonRows, StatusChip, cx } from "./ui.tsx";
 
 const COLUMNS: { key: string; label: string; statuses: Status[]; drop: Status }[] = [
   { key: "applied", label: "Applied", statuses: ["applied"], drop: "applied" },
@@ -44,7 +44,7 @@ export function PipelineBoard() {
   const apps = q.data ?? [];
   if (apps.length === 0) return <Card><EmptyState title="No applications yet">Add one, or mark a job as applied, and it appears here.</EmptyState></Card>;
   return (
-    <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0" aria-label="Pipeline board">
+    <div className="-mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-4 sm:mx-0 sm:px-0 xl:grid xl:grid-cols-5" aria-label="Pipeline board">
       {COLUMNS.map((col) => {
         const items = apps.filter((a) => col.statuses.includes(a.status));
         return (
@@ -59,24 +59,25 @@ export function PipelineBoard() {
               const a = apps.find((x) => x.id === id);
               if (a && !col.statuses.includes(a.status)) move.mutate({ id, status: col.drop });
             }}
-            className={cx("flex w-[78vw] max-w-[260px] flex-none snap-start flex-col gap-2 rounded-xl border p-2 sm:w-[220px]", over === col.key ? "border-accent bg-accent-wash" : "border-line bg-sunken")}
+            className={cx("well flex w-[78vw] max-w-[280px] flex-none snap-start scroll-mx-4 flex-col gap-3 rounded-[20px] p-3 sm:w-[240px] xl:w-auto xl:max-w-none", over === col.key && "outline-2 outline-offset-2 outline-accent")}
           >
-            <h2 className="m-0 flex items-center justify-between px-1 text-[13px] font-semibold">{col.label}<span className="text-[12px] font-normal text-muted tabular-nums">{items.length}</span></h2>
+            <h2 className="h-sec m-0 flex items-baseline justify-between px-2 pt-1">{col.label}<span className="num text-[18px] text-muted">{items.length}</span></h2>
+            {items.length === 0 && <p className="m-0 px-2 pb-2 text-muted">Nothing here</p>}
             {items.map((a) => (
               <article
                 key={a.id}
                 draggable
                 onDragStart={(e) => e.dataTransfer.setData("text/plain", String(a.id))}
-                className={cx("flex cursor-grab flex-col gap-1 rounded-lg border-l-4 bg-surface p-2.5 shadow-[0_1px_0_var(--line)]", STATUS_THEME[a.status].stripe)}
+                className="panel flex cursor-grab flex-col gap-0.5 rounded-[14px] p-4 active:cursor-grabbing"
               >
-                <Link to={`/applications/${a.id}?status=all`} className="truncate text-[13.5px] font-semibold text-ink no-underline">{a.company}</Link>
-                <span className="truncate text-[12px] text-muted">{a.role ?? "Role not set"}</span>
-                <span className={cx("text-[11.5px]", a.stale ? "font-semibold text-amber-text" : "text-muted")}>{a.stale ? `${daysSince(a.last_event_at ?? a.applied_at)} days · follow up` : `${daysSince(a.last_event_at ?? a.applied_at)}d ago`}</span>
-                <label className="sr-only" htmlFor={`mv-${a.id}`}>Move {a.company}</label>
-                <select id={`mv-${a.id}`} value="" onChange={(e) => e.target.value && move.mutate({ id: a.id, status: e.target.value as Status })} className="h-7 rounded-md border border-line bg-bg px-1 text-[11.5px] text-ink-2">
+                <Link to={`/applications/${a.id}?status=all`} className="truncate text-[16px] font-semibold text-ink no-underline hover:underline">{a.company}</Link>
+                <span className="truncate text-muted">{a.role ?? "Role not set"}</span>
+                <span className={a.stale ? "text-amber-text" : "text-muted"}>{a.stale ? `Quiet for ${daysSince(a.last_event_at ?? a.applied_at)} days` : formatRelative(a.last_event_at ?? a.applied_at)}</span>
+                {col.statuses.length > 1 && <StatusChip status={a.status} />}
+                <SelectBox raised wrap="mt-2.5" aria-label={`Move ${a.company}`} value="" onChange={(e) => e.target.value && move.mutate({ id: a.id, status: e.target.value as Status })} className="!min-h-10 !text-[14.5px]">
                   <option value="">Move to…</option>
                   {MOVES.filter((s) => s !== a.status).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
-                </select>
+                </SelectBox>
               </article>
             ))}
           </section>

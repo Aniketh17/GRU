@@ -92,8 +92,15 @@ export async function buildChatContext(env: Env, db: Db, now: number): Promise<{
     if (name) contacts.push({ name: trim(name, 40), company: trim(c.company ?? "", 40), last_wrote: ago(c.last_contact_at, now) });
   }
 
+  const research: unknown[] = [];
+  const found = await db.all<{ id: number; company: string | null; result_enc: string | null }>("SELECT id, company, result_enc FROM muse_tasks WHERE status = 'done' AND kind IN ('company_research','interview_prep') AND result_enc IS NOT NULL ORDER BY done_at DESC LIMIT 3");
+  for (const f of found) {
+    const r = await decJson<{ summary?: string }>(env, "muse_tasks", "result_enc", f.id, f.result_enc);
+    if (r?.summary) research.push({ company: trim(f.company, 50), summary: trim(r.summary, 260) });
+  }
+
   return {
     ids,
-    data: { now: `${when(now)} (Auckland time)`, review_email_count: reviewCount, review_emails, applications, interviews, deadlines, tasks, jobs, recent_email_events: events, contacts },
+    data: { now: `${when(now)} (Auckland time)`, review_email_count: reviewCount, review_emails, applications, interviews, deadlines, tasks, jobs, recent_email_events: events, contacts, research },
   };
 }

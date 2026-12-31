@@ -2,10 +2,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, type DebriefInput, type Interview } from "../lib/api.ts";
-import { epochToDateTimeInput, formatDateTime, formatRelative, localDateTimeToEpoch } from "../lib/format.ts";
+import { epochToDateTimeInput, formatWhen, localDateTimeToEpoch } from "../lib/format.ts";
 import { Modal } from "./Dialog.tsx";
 import { useToast } from "./Toast.tsx";
-import { Button, Field, Pill, Select, TextArea } from "./ui.tsx";
+import { Button, btnClass, Field, Select, TextArea } from "./ui.tsx";
 
 const FORMATS = [["video", "Video call"], ["phone", "Phone"], ["onsite", "On-site"], ["assessment", "Assessment"]] as const;
 
@@ -42,38 +42,29 @@ export function InterviewPanel({ appId, onChanged }: { appId: number; onChanged:
   const items = (q.data?.items ?? []).filter((i) => i.state !== "cancelled");
 
   return (
-    <div className="flex flex-col gap-2.5 border-t border-line px-5 py-4">
-      <div className="flex items-center justify-between">
-        <h3 className="m-0 text-[13.5px] font-semibold">Interviews</h3>
+    <section aria-labelledby={`iv-${appId}`}>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h3 id={`iv-${appId}`} className="h-sec m-0">Interviews</h3>
         <Button size="sm" onClick={() => setScheduling(true)}>Add interview</Button>
       </div>
-      {items.length === 0 && <p className="m-0 text-[13px] text-muted">No interviews yet. Add one when you have a time, and GRU will remind you 24 h and 2 h before.</p>}
-      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+      {items.length === 0 && <p className="m-0 text-muted">None yet. Add one when you have a time, and GRU reminds you a day and two hours before.</p>}
+      <ul className="m-0 flex list-none flex-col gap-4 p-0">
         {items.map((i) => {
           const past = i.start_utc !== null && i.start_utc < Date.now() / 1000;
+          const how = (FORMATS.find((f) => f[0] === i.format)?.[1] ?? "Video call").toLowerCase();
           return (
-            <li key={i.id} className="flex flex-col gap-1.5 rounded-[10px] border border-line bg-sunken px-3 py-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-medium">{i.start_utc ? formatDateTime(i.start_utc) : "Time not set"} <span className="text-[12.5px] text-muted">· {i.start_utc ? formatRelative(i.start_utc) : ""}</span></span>
-                <span className="flex gap-1.5">
-                  <Pill tone="neutral">{FORMATS.find((f) => f[0] === i.format)?.[1] ?? "Video call"}</Pill>
-                  {i.debrief ? <Pill tone="accent">Debriefed · {i.rating}/5</Pill> : past ? <Pill tone="amber">Debrief missing</Pill> : null}
-                </span>
+            <li key={i.id} className="well flex flex-col gap-4 rounded-[14px] p-5">
+              <div>
+                <p className="m-0 text-[16px] font-semibold first-letter:uppercase">{i.start_utc ? formatWhen(i.start_utc) : "Time not set"}</p>
+                <p className="m-0 text-muted first-letter:uppercase">{how}{i.debrief ? `, you rated it ${i.rating} out of 5` : past ? ", how did it go?" : ""}</p>
+                {i.state === "proposed" && <p className="m-0 mt-1.5 text-amber-text">{i.start_utc ? "GRU read this in an email. Please check it." : "GRU found an invitation but no time."}</p>}
               </div>
-              {i.state === "proposed" && (
-                <p className="m-0 rounded-lg bg-accent-soft px-2.5 py-1.5 text-[12.5px] text-accent-text">
-                  Found in an email{i.start_utc ? ` · ${formatDateTime(i.start_utc)}` : ", but I couldn’t tell when"}. Check it, then confirm.
-                </p>
-              )}
-              {i.link && (
-                <a href={i.link.url} target="_blank" rel="noopener noreferrer" className="inline-flex h-8 w-fit items-center rounded-[10px] border border-accent px-3 text-[12.5px] font-semibold text-accent-text no-underline hover:bg-accent-soft">Join {i.link.kind} ↗</a>
-              )}
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2.5">
                 {i.state === "proposed" && <Button size="sm" variant="primary" onClick={() => setConfirming(i)}>{i.start_utc ? "Confirm" : "Set time"}</Button>}
-                {i.state === "proposed" && <Button size="sm" variant="quiet" onClick={() => dismiss.mutate(i.id)}>Dismiss</Button>}
-                <Button size="sm" onClick={() => setPrepFor(i)}>{i.prep ? "Prep notes" : "Prep"}</Button>
-                <Button size="sm" variant={past && !i.debrief ? "primary" : "secondary"} onClick={() => setDebriefFor(i)}>{i.debrief ? "View debrief" : "Debrief"}</Button>
-                {!past && <Button size="sm" variant="quiet" onClick={() => cancel.mutate(i.id)}>Cancel</Button>}
+                {i.link && !past && <a href={i.link.url} target="_blank" rel="noopener noreferrer" className={btnClass(i.state === "proposed" ? "secondary" : "primary", "sm")}>Join {i.link.kind}</a>}
+                {!past && <Button size="sm" onClick={() => setPrepFor(i)}>{i.prep ? "Prep notes" : "Start prep"}</Button>}
+                {(past || i.debrief) && <Button size="sm" variant={i.debrief ? "secondary" : "primary"} onClick={() => setDebriefFor(i)}>{i.debrief ? "View debrief" : "Debrief"}</Button>}
+                {i.state === "proposed" ? <Button size="sm" variant="quiet" onClick={() => dismiss.mutate(i.id)}>Not an interview</Button> : !past && <Button size="sm" variant="quiet" onClick={() => cancel.mutate(i.id)}>Cancel</Button>}
               </div>
             </li>
           );
@@ -83,7 +74,7 @@ export function InterviewPanel({ appId, onChanged }: { appId: number; onChanged:
       {scheduling && <ScheduleModal appId={appId} onClose={() => setScheduling(false)} onDone={refresh} />}
       {prepFor && <PrepModal i={prepFor} onClose={() => setPrepFor(null)} onDone={refresh} />}
       {debriefFor && <DebriefModal i={debriefFor} onClose={() => setDebriefFor(null)} onDone={refresh} />}
-    </div>
+    </section>
   );
 }
 
@@ -116,9 +107,9 @@ function ConfirmModal({ i, onClose, onDone }: { i: Interview; onClose: () => voi
     onError: () => toast({ text: "Couldn’t confirm interview" }),
   });
   return (
-    <Modal open onClose={onClose} title={`Confirm interview · ${i.company}`}>
+    <Modal open onClose={onClose} title={`Confirm the ${i.company} interview`}>
       <Field label="Date and time (Auckland)" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
-      <p className="m-0 text-[12.5px] text-muted">GRU read this from the email and assumes Auckland time. Please check it against the email.</p>
+      <p className="m-0 text-muted">GRU read this from the email and assumes Auckland time. Please check it against the email.</p>
       <Button variant="primary" disabled={!localDateTimeToEpoch(when) || save.isPending} onClick={() => save.mutate()}>Confirm interview</Button>
     </Modal>
   );
@@ -132,9 +123,9 @@ function PrepModal({ i, onClose, onDone }: { i: Interview; onClose: () => void; 
     onSuccess: () => { toast({ text: "Prep notes saved" }); onDone(); onClose(); },
   });
   return (
-    <Modal open onClose={onClose} title={`Prep · ${i.company}`} wide>
-      <ul className="m-0 list-disc pl-5 text-[13.5px] text-ink-2">{PREP_CHECKLIST.map((c) => <li key={c}>{c}</li>)}</ul>
-      <TextArea label="Your prep notes · encrypted" rows={7} maxLength={5000} value={text} onChange={(e) => setText(e.target.value)} />
+    <Modal open onClose={onClose} title={`Prep for ${i.company}`} wide>
+      <ul className="m-0 list-disc pl-5 text-ink-2">{PREP_CHECKLIST.map((c) => <li key={c}>{c}</li>)}</ul>
+      <TextArea label="Your prep notes, encrypted" rows={7} maxLength={5000} value={text} onChange={(e) => setText(e.target.value)} />
       <Button variant="primary" disabled={save.isPending} onClick={() => save.mutate()}>Save prep</Button>
     </Modal>
   );
@@ -154,8 +145,8 @@ function DebriefModal({ i, onClose, onDone }: { i: Interview; onClose: () => voi
     onError: () => toast({ text: "Couldn’t save debrief" }),
   });
   return (
-    <Modal open onClose={onClose} title={`Debrief · ${i.company}`} wide>
-      <Select label="How did it go? (1–5)" value={f.rating} onChange={(e) => set("rating", Number(e.target.value))}>
+    <Modal open onClose={onClose} title={`How did ${i.company} go?`} wide>
+      <Select label="Rating, 1 to 5" value={f.rating} onChange={(e) => set("rating", Number(e.target.value))}>
         {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
       </Select>
       <TextArea label="Questions they asked" rows={2} value={f.questions} onChange={(e) => set("questions", e.target.value)} />
@@ -163,7 +154,7 @@ function DebriefModal({ i, onClose, onDone }: { i: Interview; onClose: () => voi
       <TextArea label="What to improve" rows={2} value={f.improve} onChange={(e) => set("improve", e.target.value)} />
       <Field label="Next step" value={f.next_step} maxLength={500} onChange={(e) => set("next_step", e.target.value)} />
       <Field label="Next step date" type="date" value={f.next_date ?? ""} onChange={(e) => set("next_date", e.target.value || null)} />
-      <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={f.followup_sent} onChange={(e) => set("followup_sent", e.target.checked)} /> Thank-you / follow-up sent</label>
+      <label className="flex items-center gap-2 "><input type="checkbox" checked={f.followup_sent} onChange={(e) => set("followup_sent", e.target.checked)} /> I sent a thank-you or follow-up</label>
       <Button variant="primary" disabled={save.isPending} onClick={() => save.mutate()}>Save debrief</Button>
     </Modal>
   );
