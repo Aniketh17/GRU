@@ -129,12 +129,16 @@ export async function presentTask(env: Env, t: TaskRow) {
 
 const STOP = new Set(["the", "and", "for", "with", "senior", "junior", "graduate", "intern", "lead", "role", "new", "zealand", "auckland"]);
 /** Is this really the text of that vacancy? At least one meaningful word of the title (or the company) must be in it. */
-export function looksLikeJob(text: string, title: string, company: string | null): boolean {
+export function looksLikeJob(text: string, title: string, company: string | null, url = ""): boolean {
   const t = text.toLowerCase();
   const words = title.toLowerCase().match(/[a-z+#]{3,}/g)?.filter((w) => !STOP.has(w)) ?? [];
   const titleHit = words.length === 0 || words.some((w) => t.includes(w));
   const co = normalizeName(company ?? "").split(" ")[0] ?? "";
-  return titleHit && (co.length < 3 || t.includes(co) || words.filter((w) => t.includes(w)).length >= 2);
+  // Agencies often write "our client" and never name themselves: the ad being on their own website says who it is.
+  let host = "";
+  try { host = new URL(url).hostname.toLowerCase(); } catch { /* no address given */ }
+  const ownSite = co.length >= 4 && host.split(".").some((p) => p === co || p.startsWith(`${co}-`));
+  return titleHit && (co.length < 3 || ownSite || t.includes(co) || words.filter((w) => t.includes(w)).length >= 2);
 }
 
 const BOARDS = /(^|\.)(seek\.(co\.nz|com|com\.au)|linkedin\.com|indeed\.com|trademe\.co\.nz|glassdoor\.[a-z.]+|jora\.com)$/i;

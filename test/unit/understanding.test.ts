@@ -7,6 +7,7 @@ import { parseFrom } from "../../apps/worker/src/classify/classify.ts";
 import { extractDeadlines } from "../../apps/worker/src/classify/deadlines.ts";
 import { personFromSender } from "../../apps/worker/src/classify/people.ts";
 import { aucklandToEpoch } from "../../apps/worker/src/lib/when.ts";
+import { looksLikeJob } from "../../apps/worker/src/lib/musetasks.ts";
 
 describe("classifyBody", () => {
   const cases: [string, string | null][] = [
@@ -134,5 +135,16 @@ describe("jobs behind tracking links", () => {
     assert.equal(calls.length, 0);
     assert.equal(await resolveTracked("https://click.seek.co.nz/a", () => undefined, f), null);
     assert.equal(calls.length, 1);
+  });
+});
+
+describe("job text sent by Muse", () => {
+  const ad = "Your new company is a technical consultancy. You will guide a team building AI products.";
+  it("accepts an agency ad on the agency's own site even when it never names the agency", () => {
+    assert.equal(looksLikeJob(ad, "AI Technical Lead", "Hays", "https://www.hays.net.nz/job-detail/ai-technical-lead"), true);
+  });
+  it("still refuses it from another site, or when the title does not match", () => {
+    assert.equal(looksLikeJob(ad, "AI Technical Lead", "Hays", "https://nothays.example/x"), false);
+    assert.equal(looksLikeJob("Barista wanted for a busy cafe.", "AI Technical Lead", "Hays", "https://www.hays.net.nz/x"), false);
   });
 });

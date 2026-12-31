@@ -366,13 +366,18 @@ html.theme-fade body * {
 
 /* The harbour behind Today, sign-in and Talk to GRU: morning by day, dusk in the dark theme. Decorative only. */
 .sky {
-  background-image: linear-gradient(transparent 45%, var(--bg)), url("./img/hero.webp");
+  background-image: linear-gradient(transparent 68%, var(--bg)), url("./img/hero.webp");
   background-size: cover;
-  background-position: 60% 30%;
+  background-position: 62% 78%; /* the ridge sits in the gap above the cards */
 }
 [data-theme="dark"] .sky, .sky[data-theme="dark"] {
-  background-image: linear-gradient(transparent 45%, var(--bg)), url("./img/dusk.webp");
-  background-position: 50% 40%;
+  background-image: linear-gradient(transparent 68%, var(--bg)), url("./img/dusk.webp");
+}
+/* On wide screens the greeting sits over the lit ridge: a soft shade from the top keeps it readable. */
+@media (min-width: 1024px) {
+  [data-theme="dark"] .sky {
+    background-image: linear-gradient(transparent 68%, var(--bg)), linear-gradient(100deg, rgba(10, 18, 15, 0.6) 34%, transparent 66%), url("./img/dusk.webp");
+  }
 }
 .harbour { background: url("./img/hero.webp") 50% 50% / cover fixed; }
 [data-theme="dark"] .harbour { background-image: url("./img/dusk.webp"); }

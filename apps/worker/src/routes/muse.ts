@@ -306,7 +306,7 @@ museRoutes.post("/tasks/:id/result", async (c) => {
     if (isJobBoard(v.source_url)) return c.json({ error: "company_site_only" }, 422);
     const j = await db.first<{ title: string; company: string | null; description_enc: string | null }>("SELECT title, company, description_enc FROM jobs WHERE id = ?", t.job_id);
     if (!j) return finish("none");
-    if (!looksLikeJob(v.description, j.title, j.company)) return c.json({ error: "not_this_job" }, 422);
+    if (!looksLikeJob(v.description, j.title, j.company, v.source_url)) return c.json({ error: "not_this_job" }, 422);
     if (j.description_enc) return finish("done", { source_url: v.source_url, kept: "ani" }); // Ani pasted it meanwhile: theirs wins
     await db.run("UPDATE jobs SET description_enc = ?, closing_at = COALESCE(closing_at, ?), updated_at = ? WHERE id = ? AND description_enc IS NULL",
       await encText(c.env, "jobs", "description_enc", t.job_id as number, v.description), v.closing_at ?? null, now, t.job_id);
