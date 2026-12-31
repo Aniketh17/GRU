@@ -24,12 +24,19 @@ export const extKeyRoutes = new Hono<AppEnv>();
 
 const hashKey = async (key: string): Promise<string> => b64urlEncode(await sha256(utf8.encode(key)));
 
-/** Bearer key auth for /ext/*; JSON + X-App on writes (the global Origin check is skipped for these paths). */
-export const extAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
+export type KeyScope = "ext" | "muse";
+
+/**
+ * Bearer connection-key auth, scoped: an 'ext' key only opens /ext/*, a 'muse' key only
+ * /muse/*. JSON + X-App on writes (the global Origin check is skipped for these paths).
+ */
+export const connectionKeyAuth = (scope: KeyScope): MiddlewareHandler<AppEnv> => async (c, next) => {
   const m = /^Bearer\s+([A-Za-z0-9_-]{20,100})$/.exec(c.req.header("Authorization") ?? "");
   if (!m) return c.json({ error: "unauthorized" }, 401);
   const db = c.get("db");
-  const row = await db.first<{ id: number }>("SELECT id FROM ext_tokens WHERE token_hash = ? AND revoked_at IS NULL", await hashKey(m[1] as string));
+  const row = await db.first<{ id: number }>(
+    "SELECT id FROM ext_tokens WHERE token_hash = ? AND scope = ? AND revoked_at IS NULL",
+    await hashKey(m[1] as string), scope);
   if (!row) return c.json({ error: "unauthorized" }, 401);
   if (c.req.method !== "GET") {
     if (!(c.req.header("Content-Type") ?? "").toLowerCase().startsWith("application/json")) return c.json({ error: "unsupported_media_type" }, 415);
@@ -39,12 +46,19 @@ export const extAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   return next();
 };
 
+export const extAuth = connectionKeyAuth("ext");
+export const museAuth = connectionKeyAuth("muse");
+
 // ---------------------------------------------------------------- keys (managed from Settings, session-authenticated)
-extKeyRoutes.get("/", async (c) => c.json({ items: await c.get("db").all("SELECT id, label, created_at, last_used_at FROM ext_tokens WHERE revoked_at IS NULL ORDER BY id DESC") }));
+extKeyRoutes.get("/", async (c) => c.json({ items: await c.get("db").all("SELECT id, label, scope, created_at, last_used_at FROM ext_tokens WHERE revoked_at IS NULL ORDER BY id DESC") }));
 extKeyRoutes.post("/", async (c) => {
+  const b = z.object({ scope: z.enum(["ext", "muse"]).default("ext") }).safeParse((await safeJson(c.req)) ?? {});
+  if (!b.success) return c.json({ error: "bad_request" }, 400);
   const key = b64urlEncode(crypto.getRandomValues(new Uint8Array(32)));
-  await c.get("db").run("INSERT INTO ext_tokens (token_hash, label, created_at) VALUES (?, ?, ?)", await hashKey(key), "Chrome", nowSec());
-  return c.json({ key }, 201); // shown once; only its hash is kept
+  await c.get("db").run(
+    "INSERT INTO ext_tokens (token_hash, label, scope, created_at) VALUES (?, ?, ?, ?)",
+    await hashKey(key), b.data.scope === "muse" ? "Muse" : "Chrome", b.data.scope, nowSec());
+  return c.json({ key, scope: b.data.scope }, 201); // shown once; only its hash is kept
 });
 extKeyRoutes.delete("/:id", async (c) => {
   await c.get("db").run("UPDATE ext_tokens SET revoked_at = ? WHERE id = ?", nowSec(), Number(c.req.param("id")));

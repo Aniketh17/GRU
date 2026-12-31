@@ -384,8 +384,9 @@ export function ExtensionCard() {
   const toast = useToast();
   const q = useQuery({ queryKey: ["extKeys"], queryFn: api.extKeys });
   const [fresh, setFresh] = useState<string | null>(null);
-  const create = useMutation({ mutationFn: api.extKeyCreate, onSuccess: (r) => { setFresh(r.key); qc.invalidateQueries({ queryKey: ["extKeys"] }); } });
+  const create = useMutation({ mutationFn: () => api.extKeyCreate("ext"), onSuccess: (r) => { setFresh(r.key); qc.invalidateQueries({ queryKey: ["extKeys"] }); } });
   const revoke = useMutation({ mutationFn: api.extKeyRevoke, onSuccess: () => { qc.invalidateQueries({ queryKey: ["extKeys"] }); toast({ text: "Key removed. That extension can no longer reach GRU." }); } });
+  const keys = (q.data?.items ?? []).filter((k) => k.scope !== "muse");
   return (
     <Card className="flex flex-col gap-3 p-5" aria-labelledby="s-ext">
       <div>
@@ -403,9 +404,49 @@ export function ExtensionCard() {
           <span className="text-[12px] text-muted">Paste it into the extension’s options (right-click the GRU icon, then Options). Keep it private: it lets the extension read your application details.</span>
         </div>
       ) : <div><Button size="sm" variant="primary" disabled={create.isPending} onClick={() => create.mutate()}>Create a connection key</Button></div>}
-      {(q.data?.items.length ?? 0) > 0 && (
+      {keys.length > 0 && (
         <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-          {q.data?.items.map((k) => (
+          {keys.map((k) => (
+            <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+              <span>Key #{k.id} · {k.last_used_at ? `last used ${new Date(k.last_used_at * 1000).toLocaleDateString("en-NZ")}` : "not used yet"}</span>
+              <Button size="sm" variant="quiet" onClick={() => revoke.mutate(k.id)}>Remove</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+/** Muse: a scoped connection key for Ani's Muse agent (docs/MUSE.md). */
+export function MuseCard() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const q = useQuery({ queryKey: ["extKeys"], queryFn: api.extKeys });
+  const [fresh, setFresh] = useState<string | null>(null);
+  const create = useMutation({ mutationFn: () => api.extKeyCreate("muse"), onSuccess: (r) => { setFresh(r.key); qc.invalidateQueries({ queryKey: ["extKeys"] }); } });
+  const revoke = useMutation({ mutationFn: api.extKeyRevoke, onSuccess: () => { qc.invalidateQueries({ queryKey: ["extKeys"] }); toast({ text: "Key removed. Muse can no longer reach GRU." }); } });
+  const keys = (q.data?.items ?? []).filter((k) => k.scope === "muse");
+  return (
+    <Card className="flex flex-col gap-3 p-5" aria-labelledby="s-muse">
+      <div>
+        <h2 id="s-muse" className="m-0 text-[15px] font-semibold">Muse</h2>
+        <p className="m-0 text-[12.5px] text-muted">Lets your Muse agent read your pipeline, brief, review queue and new jobs, and suggest classifications for mail it has read. It cannot see your profile, resume or saved answers, send email, or submit applications. Interview, rejection and offer changes still wait for your confirm in Review.</p>
+      </div>
+      {fresh ? (
+        <div className="flex flex-col gap-2 rounded-xl bg-sunken p-3 text-[13px]">
+          <strong>Your new Muse key (shown once)</strong>
+          <code className="block rounded-lg bg-surface px-2 py-1.5 text-[12px] break-all">{fresh}</code>
+          <span className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => void navigator.clipboard?.writeText(fresh).then(() => toast({ text: "Key copied" }))}>Copy key</Button>
+            <Button size="sm" variant="quiet" onClick={() => setFresh(null)}>Done</Button>
+          </span>
+          <span className="text-[12px] text-muted">Give it to Muse through its secure entry, not in chat. Keep it private: it can read your applications and review queue.</span>
+        </div>
+      ) : <div><Button size="sm" variant="primary" disabled={create.isPending} onClick={() => create.mutate()}>Create a Muse key</Button></div>}
+      {keys.length > 0 && (
+        <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+          {keys.map((k) => (
             <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
               <span>Key #{k.id} · {k.last_used_at ? `last used ${new Date(k.last_used_at * 1000).toLocaleDateString("en-NZ")}` : "not used yet"}</span>
               <Button size="sm" variant="quiet" onClick={() => revoke.mutate(k.id)}>Remove</Button>

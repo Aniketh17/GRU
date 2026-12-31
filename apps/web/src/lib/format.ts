@@ -74,6 +74,7 @@ export function eventLabel(type: string, prev: Status | null): string {
     };
     return L[type.slice(6)] ?? "Email received";
   }
+  if (type.startsWith("muse:verdict:")) return "Classified by Muse from the email";
   if (type === "interview_proposed") return "Interview details found in an email";
   if (type === "interview_scheduled_auto") return "Interview added to your calendar from an email";
   if (type === "interview_scheduled") return "Interview scheduled";

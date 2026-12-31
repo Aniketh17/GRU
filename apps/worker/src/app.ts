@@ -27,7 +27,8 @@ import { networkRoutes } from "./routes/network.ts";
 import { insightRoutes } from "./routes/insights.ts";
 import { feedRoutes } from "./routes/feeds.ts";
 import { sayFeedRoutes, sayRoutes } from "./routes/say.ts";
-import { extAuth, extKeyRoutes, extRoutes } from "./routes/ext.ts";
+import { extAuth, extKeyRoutes, extRoutes, museAuth } from "./routes/ext.ts";
+import { museRoutes } from "./routes/muse.ts";
 import { agendaRoutes, noteRoutes, taskRoutes } from "./routes/notes.ts";
 import { healthRoutes } from "./routes/health.ts";
 import { mailRoutes } from "./routes/mail.ts";
@@ -49,6 +50,8 @@ app.use("/api/*", requireSession);
 app.use("/api/*", lockedGuard);
 app.use("/ext/*", lockedGuard);
 app.use("/ext/*", extAuth);
+app.use("/muse/*", lockedGuard);
+app.use("/muse/*", museAuth);
 app.use("*", hygiene);
 
 app.route("/auth", authRoutes);
@@ -74,6 +77,7 @@ app.route("/api/feeds", feedRoutes);
 app.route("/api/say", sayRoutes);
 app.route("/api/ext-keys", extKeyRoutes);
 app.route("/ext", extRoutes); // GRU for Chrome: connection-key auth (extAuth), not the session
+app.route("/muse", museRoutes); // Muse agent: scoped connection-key auth (museAuth), not the session
 app.route("/api/notes", noteRoutes);
 app.route("/api/tasks", taskRoutes);
 app.route("/api/agenda", agendaRoutes);
@@ -87,6 +91,8 @@ app.route("/cal", calendarFeedRoutes);
 app.route("/say", sayFeedRoutes); // token-protected, read-only, no session (a Siri Shortcut fetches it) // token-protected, read-only, no session (calendar apps fetch it)
 
 app.all("/api/*", (c) => c.json({ error: "not_found" }, 404));
+app.all("/ext/*", (c) => c.json({ error: "not_found" }, 404));
+app.all("/muse/*", (c) => c.json({ error: "not_found" }, 404));
 app.all("/auth/*", (c) => c.json({ error: "not_found" }, 404));
 // Everything else is the static app (public shell, /login, /locked) with SPA fallback.
 app.all("*", (c) => c.env.ASSETS.fetch(c.req.raw));

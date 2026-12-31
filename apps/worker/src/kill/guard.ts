@@ -4,7 +4,7 @@ import type { AppEnv } from "../app.ts";
 import { getSystemState } from "../db/kv.ts";
 import { errorCode, log } from "../log/index.ts";
 
-const isServerPath = (p: string) => p.startsWith("/api/") || p.startsWith("/auth/");
+const isServerPath = (p: string) => p.startsWith("/api/") || p.startsWith("/auth/") || p.startsWith("/ext/") || p.startsWith("/muse/");
 
 /**
  * wiping -> 423 on /api and /auth (except a retry of the wipe itself);

@@ -93,3 +93,8 @@ Switch the natural voice to the on-device voice in the assistant's settings to k
 | Talk to GRU conversations | `voice_log` | Not stored by default (the chat is deleted when closed). Stored encrypted for 30 days only if you turn on "Remember conversations" |
 
 What leaves GRU for Workers AI in the new features: your resume's bullets and the job's title and keywords (tailoring); a person's first name, role, company and your top skills (optional message polishing). Both are marked as untrusted data, never retained by Cloudflare for training, and each has a no-AI fallback. Phone alerts for follow-ups say only "a networking follow-up is due".
+
+## 12. Muse integration (added 2026-12-31, docs/MUSE.md)
+- A scoped connection key (Settings → Muse, hash-only storage, revocable) lets Ani's Muse agent read the brief, application list (plaintext columns only; notes stay encrypted), review queue (including the encrypted subject/sender, as in Review) and new jobs with scores/verdicts (descriptions stay encrypted).
+- Muse can post classification verdicts for review-queue mail. The evidence quote it must supply is email body text and is **not stored**; only its SHA-256 hash is kept in the recommendation proposal. Interview, rejection and offer verdicts are never applied automatically; they wait for Ani's confirm in Review.
+- The key opens only `/muse/*`: not the profile, resume or saved answers (`/ext/*`), and not the logged-in app (`/api/*`). Lock and wipe block it like other data routes.

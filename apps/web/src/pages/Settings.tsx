@@ -4,7 +4,7 @@ import { useSearchParams } from "react-router";
 import { HoldButton, Modal } from "../components/Dialog.tsx";
 import { useTheme } from "../components/ThemeContext.tsx";
 import { useToast } from "../components/Toast.tsx";
-import { AllowanceCard, ExportCard, ExtensionCard, HandsFreeCard, MailToolsCard, ResumeCard, SearchProfileCard, SearchShortcutsCard, StandardAnswersCard } from "../components/SettingsCards.tsx";
+import { AllowanceCard, ExportCard, ExtensionCard, HandsFreeCard, MuseCard, MailToolsCard, ResumeCard, SearchProfileCard, SearchShortcutsCard, StandardAnswersCard } from "../components/SettingsCards.tsx";
 import { Banner, Button, Card, Field, PageHeader, Pill, cx } from "../components/ui.tsx";
 import { api, type Settings } from "../lib/api.ts";
 import { formatTime } from "../lib/format.ts";
@@ -178,6 +178,7 @@ export function SettingsPage() {
       <StandardAnswersCard />
       <SearchShortcutsCard />
       <ExtensionCard />
+      <MuseCard />
       <HandsFreeCard />
       <AllowanceCard />
       <MailToolsCard />
